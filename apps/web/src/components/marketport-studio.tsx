@@ -1,6 +1,14 @@
 "use client";
 
-import type { ChecklistPriority, ComplianceWarning, LaunchPack, LaunchPackRequest } from "@marketport/shared";
+import type {
+  A2AChildOrderStatus,
+  CapOrderProof,
+  ChecklistPriority,
+  ComplianceWarning,
+  LaunchPack,
+  LaunchPackRequest,
+  LaunchVerdict
+} from "@marketport/shared";
 import {
   AlertTriangle,
   ArrowRight,
@@ -41,8 +49,8 @@ const initialForm: LaunchPackRequest = {
 const loadingSteps = [
   "Checking product source",
   "Building market positioning",
-  "Drafting listing pack",
-  "Preparing CROO delivery schema"
+  "Preparing A2A proof graph",
+  "Writing CROO schema deliverable"
 ];
 
 export function MarketPortStudio() {
@@ -65,12 +73,12 @@ export function MarketPortStudio() {
       const payload = (await response.json()) as LaunchPackResponse;
 
       if (!response.ok || !payload.launchPack) {
-        throw new Error(payload.error ?? "The launch pack could not be created.");
+        throw new Error(payload.error ?? "The launch dossier could not be created.");
       }
 
       setLaunchPack(payload.launchPack);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "The launch pack could not be created.");
+      setError(caught instanceof Error ? caught.message : "The launch dossier could not be created.");
     } finally {
       setIsLoading(false);
     }
@@ -98,12 +106,12 @@ export function MarketPortStudio() {
             </span>
             <span>
               <span className="brand-name">MarketPort</span>
-              <span className="brand-sub">Cross-border launch packs for sellers</span>
+              <span className="brand-sub">A2A launch dossiers for sellers</span>
             </span>
           </div>
           <span className="cap-pill">
             <ShieldCheck size={15} />
-            CROO paid service
+            CROO A2A service
           </span>
         </div>
       </header>
@@ -113,7 +121,7 @@ export function MarketPortStudio() {
           <div className="panel-heading">
             <div>
               <p className="eyebrow">Launch order</p>
-              <h2 id="request-title">Localize one product</h2>
+              <h2 id="request-title">Test one market</h2>
             </div>
             <BadgeDollarSign size={22} aria-hidden="true" />
           </div>
@@ -240,7 +248,7 @@ export function MarketPortStudio() {
 
             <button className="primary-button" type="submit" disabled={!canSubmit}>
               {isLoading ? <Loader2 className="spinner" size={18} /> : <Sparkles size={18} />}
-              Create launch pack
+              Create launch dossier
             </button>
 
             {error ? <div className="error-box">{error}</div> : null}
@@ -263,10 +271,10 @@ function EmptyState() {
           <Store size={25} />
         </span>
         <p className="eyebrow">Ready for a SKU</p>
-        <h1>Turn one product into a launch-ready listing.</h1>
+        <h1>Buy a launch decision, not a chat transcript.</h1>
         <p className="muted tight">
-          MarketPort packages positioning, listing copy, buyer objections, marketplace checks, and evidence into one paid
-          CROO deliverable.
+          MarketPort turns one product and one target market into a CROO schema dossier with verdict, listing copy,
+          evidence, and A2A order proof.
         </p>
       </div>
     </div>
@@ -281,7 +289,7 @@ function LoadingState() {
           <Loader2 className="spinner" size={25} />
         </span>
         <p className="eyebrow">Order in progress</p>
-        <h1>Preparing the launch pack</h1>
+        <h1>Preparing the launch dossier</h1>
         <div className="loading-steps">
           {loadingSteps.map((step) => (
             <span className="loading-step" key={step}>
@@ -304,8 +312,14 @@ function LaunchPackView({ launchPack }: { launchPack: LaunchPack }) {
           <span className="receipt-value">{launchPack.capService.serviceName}</span>
         </div>
         <div className="receipt-item">
-          <span className="receipt-label">Validation price</span>
-          <span className="receipt-value">${launchPack.capService.priceUsd}</span>
+          <span className="receipt-label">Price</span>
+          <span className="receipt-value">
+            {launchPack.capService.priceUsd} {launchPack.capService.currency}
+          </span>
+        </div>
+        <div className="receipt-item">
+          <span className="receipt-label">Child budget</span>
+          <span className="receipt-value">{launchPack.capService.childAgentBudgetUsd} USDC</span>
         </div>
         <div className="receipt-item">
           <span className="receipt-label">SLA</span>
@@ -317,9 +331,10 @@ function LaunchPackView({ launchPack }: { launchPack: LaunchPack }) {
         <div className="pack-hero">
           <div>
             <div className="status-row">
-              <span className="badge ready">
-                <Truck size={14} />
-                Launch pack
+              <VerdictBadge verdict={launchPack.launchVerdict} />
+              <span className="badge">
+                <ShieldCheck size={14} />
+                {launchPack.a2aProof.mode} A2A
               </span>
               <span className="badge">
                 <ClipboardCheck size={14} />
@@ -335,24 +350,42 @@ function LaunchPackView({ launchPack }: { launchPack: LaunchPack }) {
           </div>
           <div className="score-box" aria-label={`Readiness score ${launchPack.readinessScore} out of 100`}>
             <span className="score-number">{launchPack.readinessScore}</span>
-            <span className="score-label">Ready</span>
+            <span className="score-label">Score</span>
           </div>
         </div>
 
         <div className="section-grid">
           <section className="section-block full-span">
-            <h3>Localized listing</h3>
+            <h3>Launch verdict</h3>
+            <div className="verdict-card">
+              <VerdictBadge verdict={launchPack.launchVerdict} />
+              <p>{launchPack.verdictReason}</p>
+            </div>
+          </section>
+
+          <A2AProofSection launchPack={launchPack} />
+
+          <section className="section-block full-span">
+            <h3>Publishable listing draft</h3>
             <div className="listing-card">
-              <p className="listing-title">{launchPack.localizedListing.title}</p>
-              <p className="muted tight">{launchPack.localizedListing.subtitle}</p>
-              <p>{launchPack.localizedListing.description}</p>
+              <p className="listing-title">{launchPack.publishableListing.title}</p>
+              <p className="muted tight">{launchPack.publishableListing.subtitle}</p>
+              <p>{launchPack.publishableListing.description}</p>
               <ul>
-                {launchPack.localizedListing.bullets.map((item) => (
+                {launchPack.publishableListing.bullets.map((item) => (
                   <li key={item}>{item}</li>
                 ))}
               </ul>
+              <div className="caption-card">
+                <span>Ad hook</span>
+                <p>{launchPack.publishableListing.adHook}</p>
+              </div>
+              <div className="caption-card">
+                <span>Back-translation</span>
+                <p>{launchPack.publishableListing.backTranslation}</p>
+              </div>
               <div className="keyword-row" aria-label="Search keywords">
-                {launchPack.localizedListing.searchKeywords.map((keyword) => (
+                {launchPack.publishableListing.searchKeywords.map((keyword) => (
                   <span className="keyword-chip" key={keyword}>
                     {keyword}
                   </span>
@@ -404,7 +437,7 @@ function LaunchPackView({ launchPack }: { launchPack: LaunchPack }) {
 
           <section className="evidence-list full-span">
             <h3>Evidence ledger</h3>
-            {launchPack.evidence.map((item) => (
+            {launchPack.marketEvidence.map((item) => (
               <div className="evidence-item" key={`${item.label}-${item.detail}`}>
                 <span className={`evidence-status ${item.status}`}>{item.status}</span>
                 <strong>{item.label}</strong>
@@ -432,6 +465,93 @@ function LaunchPackView({ launchPack }: { launchPack: LaunchPack }) {
   );
 }
 
+function A2AProofSection({ launchPack }: { launchPack: LaunchPack }) {
+  const parentOrder = launchPack.capOrder ?? launchPack.a2aProof.parentOrder;
+
+  return (
+    <section className="section-block full-span">
+      <h3>A2A CAP proof</h3>
+      <div className="proof-summary">
+        <p>{launchPack.a2aProof.summary}</p>
+        <div className="proof-metrics">
+          <ProofStat label="Mode" value={launchPack.a2aProof.mode} />
+          <ProofStat label="Counterparties" value={`${launchPack.a2aProof.realCounterpartyCount}/3`} />
+          <ProofStat label="Real orders" value={String(launchPack.a2aProof.realOrderCount)} />
+        </div>
+      </div>
+
+      {parentOrder ? <CapOrderView title="Parent order" order={parentOrder} /> : null}
+
+      <div className="proof-grid">
+        {launchPack.a2aProof.childOrders.map((order) => (
+          <article className="proof-card" key={`${order.role}-${order.serviceName}`}>
+            <ProofStatusBadge status={order.status} />
+            <strong>{order.serviceName}</strong>
+            <span className="muted">{order.summary}</span>
+            <ProofLine label="Service" value={order.serviceId} />
+            <ProofLine label="Negotiation" value={order.negotiationId} />
+            <ProofLine label="Order" value={order.orderId} />
+            <ProofLine label="Pay tx" value={order.paymentTxHash} />
+            <ProofLine label="Deliver tx" value={order.deliveryTxHash} />
+            {order.error ? <span className="proof-error">{order.error}</span> : null}
+          </article>
+        ))}
+      </div>
+
+      {launchPack.a2aProof.rewardEligibilityFlags.length > 0 ? (
+        <div className="proof-flags">
+          {launchPack.a2aProof.rewardEligibilityFlags.map((flag) => (
+            <span className="mini-badge watch" key={flag}>
+              {flag}
+            </span>
+          ))}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function CapOrderView({ title, order }: { title: string; order: CapOrderProof }) {
+  return (
+    <div className="cap-order">
+      <strong>{title}</strong>
+      <ProofLine label="Status" value={order.status} always />
+      <ProofLine label="Order" value={order.orderId} />
+      <ProofLine label="Negotiation" value={order.negotiationId} />
+      <ProofLine label="Chain order" value={order.chainOrderId} />
+      <ProofLine label="Pay tx" value={order.payTxHash} />
+      <ProofLine label="Deliver tx" value={order.deliverTxHash} />
+    </div>
+  );
+}
+
+function ProofStat({ label, value }: { label: string; value: string }) {
+  return (
+    <span className="proof-stat">
+      <span>{label}</span>
+      <strong>{value}</strong>
+    </span>
+  );
+}
+
+function ProofLine({
+  label,
+  value,
+  always = false
+}: {
+  label: string;
+  value?: string | undefined;
+  always?: boolean;
+}) {
+  if (!value && !always) return null;
+  return (
+    <span className="proof-line">
+      <span>{label}</span>
+      <strong>{value || "none"}</strong>
+    </span>
+  );
+}
+
 function ListSection({ title, items, fullSpan = false }: { title: string; items: string[]; fullSpan?: boolean }) {
   return (
     <section className={`section-block${fullSpan ? " full-span" : ""}`}>
@@ -443,6 +563,19 @@ function ListSection({ title, items, fullSpan = false }: { title: string; items:
       </ul>
     </section>
   );
+}
+
+function VerdictBadge({ verdict }: { verdict: LaunchVerdict }) {
+  return (
+    <span className={`badge ${verdict}`}>
+      <Truck size={14} />
+      {formatVerdict(verdict)}
+    </span>
+  );
+}
+
+function ProofStatusBadge({ status }: { status: A2AChildOrderStatus }) {
+  return <span className={`mini-badge ${proofStatusClass(status)}`}>{status.replaceAll("_", " ")}</span>;
 }
 
 function PriorityBadge({ priority }: { priority: ChecklistPriority }) {
@@ -462,4 +595,19 @@ function WarningBadge({ warning }: { warning: ComplianceWarning }) {
       {warning.severity}
     </span>
   );
+}
+
+function formatVerdict(verdict: LaunchVerdict): string {
+  const labels: Record<LaunchVerdict, string> = {
+    ready: "Ready",
+    fix_first: "Fix first",
+    reject_market: "Reject market"
+  };
+  return labels[verdict];
+}
+
+function proofStatusClass(status: A2AChildOrderStatus): string {
+  if (status === "delivered" || status === "paid") return "nice_to_have";
+  if (status === "failed") return "action";
+  return "watch";
 }

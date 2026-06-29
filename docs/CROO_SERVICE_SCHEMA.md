@@ -1,14 +1,26 @@
 # CROO Service Schema
 
-## Service
+## Parent Service
 
-Name: `Cross-Border Listing Pack`
+Name: `MarketPort Launch Desk`
 
-Price: `3 USDC`
+Price: `9 USDC`
 
 SLA: `20 minutes`
 
 Deliverable: `Schema`
+
+Track fit: `Research & Intelligence Agents` and `Open - Any A2A Agents`
+
+## Child Service Roles
+
+MarketPort can call these child services when their service IDs are configured:
+
+| Role | Env var | Expected output |
+| --- | --- | --- |
+| Product Evidence Agent | `MARKETPORT_EVIDENCE_SERVICE_ID` | source reachability, claim checks, visible proof, blocked claims |
+| Market Rules Agent | `MARKETPORT_RULES_SERVICE_ID` | marketplace, compliance, landed-cost, returns, launch-blocker checks |
+| Listing Localization Agent | `MARKETPORT_LOCALIZATION_SERVICE_ID` | target-language copy, English back-translation, review notes |
 
 ## Requirements Schema
 
@@ -74,16 +86,31 @@ Deliverable: `Schema`
 
 The provider returns the `LaunchPack` object from `packages/shared/src/index.ts`, including:
 
+- `launchVerdict`
+- `verdictReason`
 - `readinessScore`
 - `confidence`
-- `headline`
-- `positioning`
-- `localizedListing`
+- `publishableListing`
 - `buyerObjections`
 - `pricingNotes`
 - `adCaptions`
 - `marketplaceChecklist`
 - `complianceWarnings`
-- `evidence`
+- `marketEvidence`
 - `nextActions`
 - `capService`
+- `capOrder`
+- `a2aProof`
+
+## Provider Delivery Contract
+
+The provider uses the SDK schema deliverable shape:
+
+```ts
+await client.deliverOrder(orderId, {
+  deliverableType: DeliverableType.Schema,
+  deliverableSchema: JSON.stringify(launchPack)
+});
+```
+
+Do not use the older snake_case shape `{ deliverable_type, data }`; it does not match the installed CROO SDK contract.

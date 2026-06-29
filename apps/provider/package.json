@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "tsx src/index.ts",
     "demo": "MARKETPORT_DEMO=1 tsx src/index.ts",
+    "smoke": "tsx src/smoke.ts",
     "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit"

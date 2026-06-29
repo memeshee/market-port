@@ -9,6 +9,7 @@
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "lint": "pnpm -r lint",
+    "smoke": "pnpm --filter @marketport/provider smoke",
     "agent:dev": "pnpm --filter @marketport/provider dev",
     "agent:demo": "pnpm --filter @marketport/provider demo"
   },

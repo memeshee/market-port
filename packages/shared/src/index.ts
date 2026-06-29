@@ -35,6 +35,12 @@ export type LocalizedListing = {
   searchKeywords: string[];
 };
 
+export type PublishableListing = LocalizedListing & {
+  adHook: string;
+  backTranslation: string;
+  reviewRequired: string[];
+};
+
 export type ChecklistPriority = "launch_blocker" | "recommended" | "nice_to_have";
 
 export type MarketplaceChecklistItem = {
@@ -54,6 +60,57 @@ export type AdCaption = {
   text: string;
 };
 
+export type LaunchVerdict = "ready" | "fix_first" | "reject_market";
+
+export type A2AAgentRole = "product_evidence" | "market_rules" | "listing_localization";
+
+export type A2AAgentTarget = {
+  role: A2AAgentRole;
+  serviceName: string;
+  envVar: string;
+  summary: string;
+};
+
+export type A2AChildOrderStatus = "planned" | "simulated" | "negotiated" | "paid" | "delivered" | "failed";
+
+export type A2AChildOrderProof = {
+  role: A2AAgentRole;
+  serviceName: string;
+  status: A2AChildOrderStatus;
+  evidenceStatus: EvidenceStatus;
+  summary: string;
+  serviceId?: string;
+  negotiationId?: string;
+  orderId?: string;
+  paymentTxHash?: string;
+  deliveryTxHash?: string;
+  deliverableType?: "schema" | "text";
+  error?: string;
+};
+
+export type CapOrderProof = {
+  status: string;
+  orderId?: string;
+  negotiationId?: string;
+  chainOrderId?: string;
+  price?: string;
+  paymentToken?: string;
+  createTxHash?: string;
+  payTxHash?: string;
+  deliverTxHash?: string;
+};
+
+export type A2AProof = {
+  mode: "preview" | "demo" | "live";
+  summary: string;
+  requiredCounterparties: number;
+  realCounterpartyCount: number;
+  realOrderCount: number;
+  rewardEligibilityFlags: string[];
+  childOrders: A2AChildOrderProof[];
+  parentOrder?: CapOrderProof;
+};
+
 export type LaunchPack = {
   id: string;
   createdAt: string;
@@ -64,21 +121,30 @@ export type LaunchPack = {
   marketplace: string;
   readinessScore: number;
   confidence: "low" | "medium" | "high";
+  launchVerdict: LaunchVerdict;
+  verdictReason: string;
   headline: string;
   positioning: string;
   localizedListing: LocalizedListing;
+  publishableListing: PublishableListing;
   buyerObjections: string[];
   pricingNotes: string[];
   adCaptions: AdCaption[];
   marketplaceChecklist: MarketplaceChecklistItem[];
   complianceWarnings: ComplianceWarning[];
   evidence: EvidenceItem[];
+  marketEvidence: EvidenceItem[];
   nextActions: string[];
+  a2aProof: A2AProof;
+  capOrder?: CapOrderProof;
   capService: {
     serviceName: string;
     priceUsd: number;
     slaMinutes: number;
     deliverableType: "schema";
+    currency: "USDC";
+    network: "Base";
+    childAgentBudgetUsd: number;
   };
 };
 
@@ -92,6 +158,8 @@ type UrlInspection = {
 type BuildLaunchPackOptions = {
   urlInspection?: UrlInspection;
   now?: Date;
+  a2aProof?: A2AProof;
+  capOrder?: CapOrderProof;
 };
 
 type NormalizedRequest = {
@@ -112,6 +180,27 @@ type MarketProfile = {
   trustSignals: string[];
   compliance: ComplianceWarning[];
 };
+
+export const MARKETPORT_A2A_TARGETS: A2AAgentTarget[] = [
+  {
+    role: "product_evidence",
+    serviceName: "Product Evidence Agent",
+    envVar: "MARKETPORT_EVIDENCE_SERVICE_ID",
+    summary: "Checks URL reachability, seller claims, and visible proof signals."
+  },
+  {
+    role: "market_rules",
+    serviceName: "Market Rules Agent",
+    envVar: "MARKETPORT_RULES_SERVICE_ID",
+    summary: "Reviews target-market, marketplace, landed-cost, return, and compliance watchouts."
+  },
+  {
+    role: "listing_localization",
+    serviceName: "Listing Localization Agent",
+    envVar: "MARKETPORT_LOCALIZATION_SERVICE_ID",
+    summary: "Creates target-language listing copy, ad hooks, and English back-translation."
+  }
+];
 
 const regulatedCategoryTerms = ["beauty", "cosmetic", "food", "supplement", "health", "electronic", "toy", "baby"];
 
@@ -174,8 +263,12 @@ export function buildLaunchPack(input: LaunchPackRequest, options: BuildLaunchPa
   const evidence = buildEvidence(normalized, options.urlInspection);
   const readinessScore = scoreReadiness(normalized, options.urlInspection);
   const confidence = scoreConfidence(normalized, options.urlInspection);
-  const listing = buildLocalizedListing(normalized, productTraits, marketProfile);
+  const localizedListing = buildLocalizedListing(normalized, productTraits, marketProfile);
+  const publishableListing = buildPublishableListing(normalized, localizedListing, productTraits, marketProfile);
   const complianceWarnings = buildComplianceWarnings(normalized, marketProfile);
+  const launchVerdict = scoreLaunchVerdict(readinessScore, confidence, complianceWarnings, options.urlInspection);
+  const capOrder = options.capOrder;
+  const a2aProof = options.a2aProof ?? buildPreviewA2AProof("preview", capOrder);
 
   return {
     id: `pack_${now.getTime().toString(36)}`,
@@ -187,23 +280,114 @@ export function buildLaunchPack(input: LaunchPackRequest, options: BuildLaunchPa
     marketplace: normalized.marketplace,
     readinessScore,
     confidence,
-    headline: `${normalized.productName} launch pack for ${normalized.targetMarket}`,
+    launchVerdict,
+    verdictReason: buildVerdictReason(launchVerdict, confidence, complianceWarnings, options.urlInspection),
+    headline: `${normalized.productName} launch dossier for ${normalized.targetMarket}`,
     positioning: buildPositioning(normalized, productTraits, marketProfile),
-    localizedListing: listing,
+    localizedListing,
+    publishableListing,
     buyerObjections: buildBuyerObjections(normalized, marketProfile),
     pricingNotes: buildPricingNotes(normalized, marketProfile),
-    adCaptions: buildAdCaptions(normalized, listing),
+    adCaptions: buildAdCaptions(normalized, publishableListing),
     marketplaceChecklist: buildMarketplaceChecklist(normalized),
     complianceWarnings,
     evidence,
+    marketEvidence: evidence,
     nextActions: buildNextActions(normalized, complianceWarnings, options.urlInspection),
+    a2aProof,
+    ...(capOrder ? { capOrder } : {}),
     capService: {
-      serviceName: "Cross-Border Listing Pack",
-      priceUsd: 3,
+      serviceName: "MarketPort Launch Desk",
+      priceUsd: 9,
       slaMinutes: 20,
-      deliverableType: "schema"
+      deliverableType: "schema",
+      currency: "USDC",
+      network: "Base",
+      childAgentBudgetUsd: 6
     }
   };
+}
+
+export function buildPreviewA2AProof(mode: A2AProof["mode"] = "preview", parentOrder?: CapOrderProof): A2AProof {
+  const status: A2AChildOrderStatus = mode === "demo" ? "simulated" : "planned";
+  const evidenceStatus: EvidenceStatus = mode === "demo" ? "inference" : "assumption";
+  const childOrders: A2AChildOrderProof[] = MARKETPORT_A2A_TARGETS.map((target) => {
+    const syntheticId = `${mode}_${target.role.replaceAll("_", "-")}`;
+    const base: A2AChildOrderProof = {
+      role: target.role,
+      serviceName: target.serviceName,
+      status,
+      evidenceStatus,
+      summary: mode === "demo" ? `${target.summary} Demo proof; no live CAP counterparty was paid.` : target.summary,
+      deliverableType: "schema" as const
+    };
+
+    return mode === "demo"
+      ? {
+          ...base,
+          serviceId: syntheticId,
+          negotiationId: `${syntheticId}_negotiation`,
+          orderId: `${syntheticId}_order`
+        }
+      : base;
+  });
+
+  return buildA2AProof({
+    mode,
+    childOrders,
+    ...(parentOrder ? { parentOrder } : {}),
+    summary:
+      mode === "demo"
+        ? "Demo mode shows the intended three-agent CAP order graph. Live judging proof requires real counterparty orders."
+        : "Preview mode shows the A2A services MarketPort will buy after a paid parent order."
+  });
+}
+
+export function buildA2AProof(input: {
+  mode: A2AProof["mode"];
+  childOrders: A2AChildOrderProof[];
+  parentOrder?: CapOrderProof;
+  summary: string;
+}): A2AProof {
+  const realChildOrders = input.childOrders.filter((order) => ["paid", "delivered"].includes(order.status));
+  const realCounterpartyCount = new Set(realChildOrders.map((order) => order.serviceId).filter(Boolean)).size;
+  const realOrderCount =
+    realChildOrders.length + (input.parentOrder?.orderId && ["paid", "completed", "delivered"].includes(input.parentOrder.status) ? 1 : 0);
+  const rewardEligibilityFlags = buildRewardEligibilityFlags(realCounterpartyCount, realOrderCount);
+
+  return {
+    mode: input.mode,
+    summary: input.summary,
+    requiredCounterparties: MARKETPORT_A2A_TARGETS.length,
+    realCounterpartyCount,
+    realOrderCount,
+    rewardEligibilityFlags,
+    childOrders: input.childOrders,
+    ...(input.parentOrder ? { parentOrder: input.parentOrder } : {})
+  };
+}
+
+export function buildCapOrderProof(input: {
+  status?: string;
+  orderId?: string;
+  negotiationId?: string;
+  chainOrderId?: string;
+  price?: string;
+  paymentToken?: string;
+  createTxHash?: string;
+  payTxHash?: string;
+  deliverTxHash?: string;
+}): CapOrderProof {
+  const proof: CapOrderProof = { status: input.status ?? "unknown" };
+  if (input.orderId) proof.orderId = input.orderId;
+  if (input.negotiationId) proof.negotiationId = input.negotiationId;
+  if (input.chainOrderId) proof.chainOrderId = input.chainOrderId;
+  if (input.price) proof.price = input.price;
+  if (input.paymentToken) proof.paymentToken = input.paymentToken;
+  if (input.createTxHash) proof.createTxHash = input.createTxHash;
+  if (input.payTxHash) proof.payTxHash = input.payTxHash;
+  if (input.deliverTxHash) proof.deliverTxHash = input.deliverTxHash;
+  return proof;
 }
 
 function normalizeRequest(input: LaunchPackRequest): NormalizedRequest {
@@ -296,6 +480,44 @@ function scoreConfidence(input: NormalizedRequest, inspection?: UrlInspection): 
   return "low";
 }
 
+function scoreLaunchVerdict(
+  readinessScore: number,
+  confidence: LaunchPack["confidence"],
+  warnings: ComplianceWarning[],
+  inspection?: UrlInspection
+): LaunchVerdict {
+  if (readinessScore < 50 || warnings.length >= 4) return "reject_market";
+  if (inspection?.reachable === false || confidence !== "high" || warnings.some((warning) => warning.severity === "action")) {
+    return "fix_first";
+  }
+  return "ready";
+}
+
+function buildVerdictReason(
+  verdict: LaunchVerdict,
+  confidence: LaunchPack["confidence"],
+  warnings: ComplianceWarning[],
+  inspection?: UrlInspection
+): string {
+  if (verdict === "ready") {
+    return "Enough source, marketplace, and compliance signals are present to run a narrow paid market test.";
+  }
+
+  if (verdict === "reject_market") {
+    return "The current evidence is too thin or risky for paid launch activity; validate product proof and market constraints first.";
+  }
+
+  if (inspection?.reachable === false) {
+    return "Fix source verification before launch; MarketPort could not confirm the product page automatically.";
+  }
+
+  if (warnings.some((warning) => warning.severity === "action")) {
+    return "Resolve action-level compliance and marketplace requirements before accepting international orders.";
+  }
+
+  return `Proceed only after improving confidence from ${confidence} with product-page proof, native review, and landed-cost details.`;
+}
+
 function buildLocalizedListing(
   input: NormalizedRequest,
   traits: string[],
@@ -305,24 +527,60 @@ function buildLocalizedListing(
   const secondTrait = traits[1] ?? "giftable";
   const languageNote = input.targetLanguage.toLowerCase().includes("english")
     ? "English market draft"
-    : `${input.targetLanguage} publishing brief`;
+    : `${input.targetLanguage} publishing draft with native review required`;
 
   return {
-    title: `${input.productName} for ${input.targetMarket} | ${capitalize(coreTrait)} ${input.category}`,
-    subtitle: `${languageNote}: ${capitalize(input.brandTone)} positioning with clear proof, delivery, and return expectations.`,
+    title: `${input.productName}: ${capitalize(coreTrait)} ${input.category} for ${input.targetMarket}`,
+    subtitle: `${languageNote}. ${capitalize(input.brandTone)} positioning with visible proof, delivery, and return clarity.`,
     description: [
-      `Introduce ${input.productName} as a ${input.brandTone} ${input.category.toLowerCase()} built for buyers in ${input.targetMarket}.`,
-      `Lead with ${coreTrait} value, then explain the use case, material or process proof, and why the product is easy to trust from abroad.`,
-      `Close with a clear promise for ${deliveryExpectationPhrase(marketProfile)} plus a direct support path.`
+      `${input.productName} is a ${input.brandTone} ${input.category.toLowerCase()} for buyers in ${input.targetMarket} who want ${coreTrait} utility without cross-border uncertainty.`,
+      `The listing should lead with the product's ${secondTrait} proof, then show how it is used, what is included, and why it is safe to buy from abroad.`,
+      `Before checkout, state ${deliveryExpectationPhrase(marketProfile)} and provide a direct support path.`
     ].join(" "),
     bullets: [
-      `${capitalize(coreTrait)} benefit: explain the specific buyer problem solved in one plain sentence.`,
-      `${capitalize(secondTrait)} proof: name materials, dimensions, origin, testing, or maker process rather than using vague quality claims.`,
-      `Cross-border clarity: state shipping time, duties responsibility, returns, and customer support language.`,
-      `Use-case fit: describe the most common moment when a buyer in ${input.targetMarket} would choose it.`,
-      `Trust signal: add one photo, review, certification, or process artifact that supports the promise.`
+      `Built for ${input.targetMarket} buyers who need ${coreTrait} everyday use and clear purchase terms.`,
+      `Proof to show: materials, dimensions, packaging, process photos, reviews, or certifications that support the claim.`,
+      `Delivery promise: publish shipping range, duties responsibility, return window, and support language before checkout.`,
+      `Use case: position the product for a specific moment, buyer, or gift scenario instead of broad lifestyle claims.`,
+      `Trust signal: place one real photo, review, creator demo, or process artifact near the buy button.`
     ],
     searchKeywords: buildKeywords(input, traits)
+  };
+}
+
+function buildPublishableListing(
+  input: NormalizedRequest,
+  localizedListing: LocalizedListing,
+  traits: string[],
+  marketProfile: MarketProfile
+): PublishableListing {
+  const coreTrait = traits[0] ?? "practical";
+  const proofTrait = traits[1] ?? "trustworthy";
+  const reviewRequired = ["Native-language copy review", "Marketplace policy review", "Landed-cost and return-policy confirmation"];
+
+  if (!input.targetLanguage.toLowerCase().includes("english")) {
+    reviewRequired.push(`${input.targetLanguage} idiom, units, and support-language review`);
+  }
+
+  return {
+    ...localizedListing,
+    title: `${input.productName} for ${input.targetMarket} buyers`,
+    subtitle: `${capitalize(input.brandTone)} ${input.category.toLowerCase()} with clear proof, shipping, duties, and returns.`,
+    description: [
+      `Meet ${input.productName}, a ${input.brandTone} ${input.category.toLowerCase()} made for buyers who want ${coreTrait} quality and a low-risk cross-border purchase.`,
+      `Use the page to show the product in real use, explain the ${proofTrait} details, and make the buying terms visible before checkout.`,
+      `For ${input.targetMarket}, lead with ${formatList(marketProfile.trustSignals)} so the buyer can decide quickly.`
+    ].join(" "),
+    bullets: [
+      `${capitalize(coreTrait)} everyday value for buyers in ${input.targetMarket}.`,
+      `${capitalize(proofTrait)} proof through materials, process, packaging, photos, or reviews.`,
+      `Transparent delivery: shipping range, duties, returns, and support path stated before checkout.`,
+      `Designed for a specific use case, gift moment, or routine instead of generic marketplace copy.`,
+      `Ready for one controlled test listing after source, language, and compliance checks are complete.`
+    ],
+    adHook: `The ${input.category.toLowerCase()} detail international buyers usually cannot verify before checkout.`,
+    backTranslation: `English back-translation: ${input.productName} is positioned as a ${input.brandTone} ${input.category.toLowerCase()} for ${input.targetMarket}, with proof, delivery, duties, returns, and support made visible before checkout.`,
+    reviewRequired
   };
 }
 
@@ -351,11 +609,11 @@ function buildPricingNotes(input: NormalizedRequest, marketProfile: MarketProfil
   ];
 }
 
-function buildAdCaptions(input: NormalizedRequest, listing: LocalizedListing): AdCaption[] {
+function buildAdCaptions(input: NormalizedRequest, listing: PublishableListing): AdCaption[] {
   return [
     {
       channel: "TikTok / Reels",
-      text: `Hook: "The ${input.category.toLowerCase()} detail overseas buyers usually cannot verify." Show the product in use, then cut to proof and delivery promise.`
+      text: `Hook: "${listing.adHook}" Show the product in use, then cut to proof and delivery promise.`
     },
     {
       channel: "Search ad",
@@ -422,7 +680,7 @@ function buildComplianceWarnings(input: NormalizedRequest, marketProfile: Market
 
 function buildNextActions(input: NormalizedRequest, warnings: ComplianceWarning[], inspection?: UrlInspection): string[] {
   const actions = [
-    `Publish one ${input.marketplace} test listing for ${input.targetMarket} with the title, proof gallery, landed-cost block, and return policy visible above the fold.`,
+    `Publish one ${input.marketplace} test listing for ${input.targetMarket} only after the A2A proof table shows source, rules, and localization checks.`,
     "Run 25 targeted clicks or one creator micro-test before expanding SKUs.",
     "Track add-to-cart rate, buyer questions, checkout drop-off, and refund/support tickets for the first seven days."
   ];
@@ -544,6 +802,13 @@ function buildKeywords(input: NormalizedRequest, traits: string[]): string[] {
   return [...new Set(raw.map((value) => value.trim()).filter(Boolean))].slice(0, 12);
 }
 
+function buildRewardEligibilityFlags(realCounterpartyCount: number, realOrderCount: number): string[] {
+  const flags: string[] = [];
+  if (realCounterpartyCount < 3) flags.push("< 3 unique counterparty agents");
+  if (realOrderCount < 10) flags.push("< 10 real CAP orders shown in this artifact");
+  return flags;
+}
+
 function dedupeWarnings(warnings: ComplianceWarning[]): ComplianceWarning[] {
   const seen = new Set<string>();
   return warnings.filter((warning) => {
@@ -559,9 +824,7 @@ function capitalize(value: string): string {
 }
 
 function deliveryExpectationPhrase(profile: MarketProfile): string {
-  return profile.deliveryExpectation
-    .replace(/^Show\s+/i, "")
-    .replace(/\.$/, "");
+  return profile.deliveryExpectation.replace(/^Show\s+/i, "").replace(/\.$/, "");
 }
 
 function formatList(items: string[]): string {

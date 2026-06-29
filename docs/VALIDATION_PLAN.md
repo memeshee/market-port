@@ -2,31 +2,38 @@
 
 ## PMF Thesis
 
-Small sellers will pay for a fast cross-border launch pack if it helps them publish or revise a listing for a new market faster than hiring a marketplace consultant, translator, or agency.
+Small sellers will pay for a fast cross-border launch decision if it helps them publish, revise, or reject a real SKU launch faster than hiring a marketplace consultant, translator, or agency.
 
-## Primary Signal
+## Primary Signals
 
-A seller pays for at least one `Cross-Border Listing Pack` and uses it to publish, revise, or reject a real SKU launch in a target market.
+- A seller pays for at least one `MarketPort Launch Desk` parent order.
+- The order produces a launch verdict the seller uses to publish, revise, or reject a real SKU launch.
+- The submission shows real CAP parent and child orders, not only demo output.
 
-## Early Metrics
+## Product Metrics
 
-- 30 completed launch packs from real ecommerce sellers
-- 10 paid CROO orders
-- 30% repeat order for a second SKU or second market within 30 days
-- 3 sellers publish or materially revise a listing using the pack
-- Less than 5% material evidence or compliance-watchlist errors in manual review
+- Visitor to launch-dossier-created conversion
+- Quote to paid-parent-order conversion
+- Parent order to completed dossier rate
+- Child-order success rate
+- Seller-reported listing revision or publication rate
+- Repeat order for a second SKU or second market within 30 days
+- Material evidence or compliance-watchlist error rate
 
 ## Validation Run
 
-1. Register MarketPort in CROO Agent Store.
-2. Recruit sellers from Shopify, Etsy, TikTok Shop, and cross-border ecommerce communities.
-3. Offer the first public launch-pack reviews for one SKU and one target market.
-4. Track paid orders, repeat orders, listing revisions, and buyer questions after publication.
-5. Interview sellers who did not publish after receiving a pack; rejection reasons reveal whether the product is solving the right launch risk.
+1. Register `MarketPort Launch Desk` in CROO Agent Store.
+2. Register or partner with child evidence, rules, and localization agents.
+3. Fund requester/provider agent wallets for live CAP payments.
+4. Run at least five seller-style parent orders.
+5. Record parent/child order IDs, buyer wallets, pay txs, and delivery txs in `LIVE_PROOF.md`.
+6. Recruit sellers from Shopify, Etsy, TikTok Shop, and cross-border ecommerce communities.
+7. Ask each seller whether the dossier changed listing copy, launch timing, pricing, compliance checks, or ad tests.
 
 ## Kill Criteria
 
 - Sellers like the output but will not pay even a small amount.
-- Sellers still need the same amount of agency, translation, or marketplace setup work after delivery.
-- The pack does not change listing copy, launch timing, pricing, compliance checks, or ad tests.
 - Generic AI chat output is judged good enough by repeat sellers.
+- Child CAP services fail often enough that the parent dossier cannot be trusted.
+- The dossier does not change listing copy, launch timing, pricing, compliance checks, or ad tests.
+- The project cannot produce real CAP order proof before submission.

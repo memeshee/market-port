@@ -1,11 +1,25 @@
 import {
+  AgentClient,
+  DeliverableType,
+  EventType,
+  type Event,
+  type Order,
+  type PayOrderResult
+} from "@croo-network/sdk";
+import {
+  MARKETPORT_A2A_TARGETS,
+  buildA2AProof,
+  buildCapOrderProof,
   buildLaunchPack,
+  buildPreviewA2AProof,
   launchPackRequestSchema,
+  type A2AAgentTarget,
+  type A2AChildOrderProof,
+  type A2AProof,
+  type CapOrderProof,
   type LaunchPack,
   type LaunchPackRequest
 } from "@marketport/shared";
-
-type CrooEvent = Record<string, unknown>;
 
 const demoRequest: LaunchPackRequest = {
   productUrl: "",
@@ -23,13 +37,26 @@ const demoRequest: LaunchPackRequest = {
 
 async function main() {
   if (process.env.MARKETPORT_DEMO === "1" || !process.env.CROO_SDK_KEY) {
+    const parentOrder = buildCapOrderProof({
+      status: "completed",
+      orderId: "demo_parent_order",
+      negotiationId: "demo_parent_negotiation",
+      chainOrderId: "demo_chain_order",
+      price: "9 USDC",
+      paymentToken: "USDC",
+      createTxHash: "demo_create_tx",
+      payTxHash: "demo_pay_tx",
+      deliverTxHash: "demo_deliver_tx"
+    });
     const launchPack = buildLaunchPack(demoRequest, {
+      capOrder: parentOrder,
+      a2aProof: buildPreviewA2AProof("demo", parentOrder),
       urlInspection: {
         reachable: false,
         blockedReason: "Demo mode does not fetch the product page. Manual browser verification remains required."
       }
     });
-    printLaunchPack("Demo launch pack", launchPack);
+    printLaunchPack("Demo launch dossier", launchPack);
     return;
   }
 
@@ -37,79 +64,267 @@ async function main() {
 }
 
 async function startCrooProvider() {
-  const sdk = (await import("@croo-network/sdk")) as Record<string, unknown>;
-  const AgentClient = sdk.AgentClient as new (config: Record<string, unknown>, sdkKey: string) => {
-    connectWebSocket: () => Promise<{
-      on?: (eventType: unknown, handler: (event: CrooEvent) => void | Promise<void>) => void;
-      onAny?: (handler: (event: CrooEvent) => void | Promise<void>) => void;
-    }>;
-    acceptNegotiation?: (negotiationId: string) => Promise<unknown>;
-    deliverOrder?: (orderId: string, request: Record<string, unknown>) => Promise<unknown>;
-    getOrder?: (orderId: string) => Promise<unknown>;
+  const config = {
+    baseURL: process.env.CROO_API_URL ?? "https://api.croo.network",
+    wsURL: process.env.CROO_WS_URL ?? "wss://api.croo.network/ws",
+    logger: console
   };
-  const EventType = sdk.EventType as Record<string, unknown> | undefined;
+  const providerKey = requireEnv("CROO_SDK_KEY");
+  const providerClient = new AgentClient(config, providerKey);
+  const requesterClient = new AgentClient(config, process.env.MARKETPORT_REQUESTER_SDK_KEY ?? providerKey);
 
-  if (!AgentClient) {
-    throw new Error("@croo-network/sdk did not expose AgentClient.");
-  }
+  const stream = await providerClient.connectWebSocket();
 
-  const client = new AgentClient(
-    {
-      baseURL: process.env.CROO_API_URL ?? "https://api.croo.network",
-      wsURL: process.env.CROO_WS_URL ?? "wss://api.croo.network/ws",
-      logger: console
-    },
-    requireEnv("CROO_SDK_KEY")
-  );
-
-  const stream = await client.connectWebSocket();
-  const negotiationEvent = EventType?.NegotiationCreated ?? "negotiation_created";
-  const paidEvent = EventType?.OrderPaid ?? "order_paid";
-
-  stream.on?.(negotiationEvent, async (event) => {
+  stream.on(EventType.NegotiationCreated, async (event) => {
     const negotiationId = getId(event, ["negotiation_id", "negotiationId", "id"]);
-    if (!negotiationId || !client.acceptNegotiation) return;
+    if (!negotiationId) return;
+
     console.log(`[marketport] accepting negotiation ${negotiationId}`);
-    await client.acceptNegotiation(negotiationId);
+    await providerClient.acceptNegotiation(negotiationId);
   });
 
-  stream.on?.(paidEvent, async (event) => {
+  stream.on(EventType.OrderPaid, async (event) => {
     const orderId = getId(event, ["order_id", "orderId", "id"]);
-    if (!orderId || !client.deliverOrder) return;
+    if (!orderId) return;
 
-    console.log(`[marketport] paid order ${orderId}; preparing launch pack`);
-    const order = client.getOrder ? await client.getOrder(orderId) : event;
-    const request = extractRequest(order);
+    console.log(`[marketport] paid parent order ${orderId}; building Launch Desk dossier`);
+    const order = await providerClient.getOrder(orderId);
+    const negotiation = order.negotiationId ? await providerClient.getNegotiation(order.negotiationId) : undefined;
+    const request = extractRequest(negotiation?.requirements ?? order);
+    const parentOrder = capOrderFromOrder(order, "paid");
+    const a2aProof = await collectA2AProof(requesterClient, request, parentOrder);
     const launchPack = buildLaunchPack(request, {
+      capOrder: parentOrder,
+      a2aProof,
       urlInspection: {
         reachable: false,
-        blockedReason: "Provider runtime did not perform live product-page inspection for this order."
+        blockedReason: "Provider runtime does not fetch product pages during paid-order delivery; the Product Evidence Agent should supply source proof."
       }
     });
 
-    await client.deliverOrder(orderId, {
-      deliverable_type: "schema",
-      data: launchPack
+    const delivered = await providerClient.deliverOrder(orderId, {
+      deliverableType: DeliverableType.Schema,
+      deliverableSchema: JSON.stringify(launchPack)
     });
+
+    console.log(`[marketport] delivered parent order ${orderId}; tx=${delivered.txHash}`);
     printLaunchPack(`Delivered order ${orderId}`, launchPack);
   });
 
-  stream.onAny?.((event) => {
-    const type = typeof event.type === "string" ? event.type : "event";
-    console.log(`[marketport] ${type}`);
+  stream.onAny((event) => {
+    console.log(`[marketport] ${event.type}`);
+  });
+
+  process.on("SIGINT", () => {
+    stream.close();
+    process.exit(0);
   });
 
   console.log("[marketport] provider online; waiting for CROO orders");
 }
 
-function extractRequest(order: unknown): LaunchPackRequest {
+async function collectA2AProof(
+  requesterClient: AgentClient,
+  request: LaunchPackRequest,
+  parentOrder: CapOrderProof
+): Promise<A2AProof> {
+  const waitMs = Number(process.env.MARKETPORT_A2A_WAIT_MS ?? 12_000);
+  const configuredTargets: Array<A2AAgentTarget & { serviceId?: string }> = MARKETPORT_A2A_TARGETS.map((target) => {
+    const serviceId = process.env[target.envVar]?.trim();
+    return serviceId ? { ...target, serviceId } : { ...target };
+  });
+
+  if (configuredTargets.every((target) => !target.serviceId)) {
+    return buildA2AProof({
+      mode: "live",
+      parentOrder,
+      summary:
+        "Parent CAP order is live, but no child-agent service IDs are configured. Set MARKETPORT_EVIDENCE_SERVICE_ID, MARKETPORT_RULES_SERVICE_ID, and MARKETPORT_LOCALIZATION_SERVICE_ID for A2A proof.",
+      childOrders: configuredTargets.map((target) => ({
+        role: target.role,
+        serviceName: target.serviceName,
+        status: "planned",
+        evidenceStatus: "assumption",
+        summary: `Missing ${target.envVar}; ${target.summary}`
+      }))
+    });
+  }
+
+  const childOrders: A2AChildOrderProof[] = [];
+
+  for (const target of configuredTargets) {
+    if (!target.serviceId) {
+      childOrders.push({
+        role: target.role,
+        serviceName: target.serviceName,
+        status: "failed",
+        evidenceStatus: "blocked",
+        summary: `Missing ${target.envVar}; this counterparty was not called.`,
+        error: "service id missing"
+      });
+      continue;
+    }
+
+    childOrders.push(await runChildOrder(requesterClient, request, target, waitMs));
+  }
+
+  return buildA2AProof({
+    mode: "live",
+    parentOrder,
+    childOrders,
+    summary: "MarketPort attempted to buy source, rules, and localization checks from child CAP agents."
+  });
+}
+
+async function runChildOrder(
+  client: AgentClient,
+  request: LaunchPackRequest,
+  target: (typeof MARKETPORT_A2A_TARGETS)[number] & { serviceId?: string },
+  waitMs: number
+): Promise<A2AChildOrderProof> {
+  const serviceId = target.serviceId;
+  if (!serviceId) {
+    return {
+      role: target.role,
+      serviceName: target.serviceName,
+      status: "failed",
+      evidenceStatus: "blocked",
+      summary: `Missing ${target.envVar}.`,
+      error: "service id missing"
+    };
+  }
+
+  try {
+    const negotiation = await client.negotiateOrder({
+      serviceId,
+      requirements: JSON.stringify(buildChildRequirements(target.role, request))
+    });
+    const negotiatedProof: A2AChildOrderProof = {
+      role: target.role,
+      serviceName: target.serviceName,
+      serviceId,
+      negotiationId: negotiation.negotiationId,
+      status: "negotiated",
+      evidenceStatus: "inference",
+      deliverableType: "schema",
+      summary: `${target.serviceName} negotiation created; waiting for provider acceptance.`
+    };
+    const order = await waitForOrderByNegotiation(client, negotiation.negotiationId, waitMs);
+
+    if (!order) return negotiatedProof;
+
+    const paid = await client.payOrder(order.orderId);
+    const paidProof = childProofFromPayment(target, serviceId, negotiation.negotiationId, paid);
+    const deliveredOrder = await waitForDeliveredOrder(client, order.orderId, waitMs);
+
+    if (!deliveredOrder?.deliverTxHash) return paidProof;
+
+    return {
+      ...paidProof,
+      status: "delivered",
+      evidenceStatus: "verified",
+      deliveryTxHash: deliveredOrder.deliverTxHash,
+      summary: `${target.serviceName} was paid and delivered a CAP result.`
+    };
+  } catch (error) {
+    return {
+      role: target.role,
+      serviceName: target.serviceName,
+      serviceId,
+      status: "failed",
+      evidenceStatus: "blocked",
+      summary: `${target.serviceName} CAP call failed.`,
+      error: error instanceof Error ? error.message : "unknown error"
+    };
+  }
+}
+
+function buildChildRequirements(role: A2AChildOrderProof["role"], request: LaunchPackRequest) {
+  return {
+    role,
+    parentService: "MarketPort Launch Desk",
+    productUrl: request.productUrl || "",
+    productName: request.productName,
+    productDescription: request.productDescription,
+    targetMarket: request.targetMarket,
+    targetLanguage: request.targetLanguage,
+    marketplace: request.marketplace,
+    category: request.category,
+    brandTone: request.brandTone,
+    priceUsd: request.priceUsd,
+    constraints: request.constraints || "",
+    expectedOutput:
+      role === "product_evidence"
+        ? "schema with source reachability, seller-claim checks, visible proof, and blocked claims"
+        : role === "market_rules"
+          ? "schema with marketplace, compliance, landed-cost, returns, and launch-blocker checks"
+          : "schema with target-language copy, English back-translation, and review notes"
+  };
+}
+
+async function waitForOrderByNegotiation(
+  client: AgentClient,
+  negotiationId: string,
+  waitMs: number
+): Promise<Order | null> {
+  const deadline = Date.now() + waitMs;
+
+  while (Date.now() < deadline) {
+    const orders = await client.listOrders({ page: 1, pageSize: 50 });
+    const order = orders.find((candidate) => candidate.negotiationId === negotiationId);
+    if (order) return order;
+    await sleep(1_500);
+  }
+
+  return null;
+}
+
+async function waitForDeliveredOrder(client: AgentClient, orderId: string, waitMs: number): Promise<Order | null> {
+  const deadline = Date.now() + waitMs;
+
+  while (Date.now() < deadline) {
+    const order = await client.getOrder(orderId);
+    if (order.deliverTxHash || order.status === "completed") return order;
+
+    try {
+      await client.getDelivery(orderId);
+      return await client.getOrder(orderId);
+    } catch {
+      await sleep(1_500);
+    }
+  }
+
+  return null;
+}
+
+function childProofFromPayment(
+  target: (typeof MARKETPORT_A2A_TARGETS)[number],
+  serviceId: string,
+  negotiationId: string,
+  paid: PayOrderResult
+): A2AChildOrderProof {
+  return {
+    role: target.role,
+    serviceName: target.serviceName,
+    serviceId,
+    negotiationId,
+    orderId: paid.order.orderId,
+    paymentTxHash: paid.txHash,
+    status: "paid",
+    evidenceStatus: "verified",
+    deliverableType: "schema",
+    summary: `${target.serviceName} was paid through CAP; delivery collection is pending or timed out.`
+  };
+}
+
+function extractRequest(orderOrRequirements: unknown): LaunchPackRequest {
   const candidates = [
-    getPath(order, ["requirements"]),
-    getPath(order, ["request"]),
-    getPath(order, ["input"]),
-    getPath(order, ["metadata", "requirements"]),
-    getPath(order, ["data", "requirements"]),
-    order
+    orderOrRequirements,
+    getPath(orderOrRequirements, ["requirements"]),
+    getPath(orderOrRequirements, ["request"]),
+    getPath(orderOrRequirements, ["input"]),
+    getPath(orderOrRequirements, ["metadata", "requirements"]),
+    getPath(orderOrRequirements, ["data", "requirements"])
   ];
 
   for (const candidate of candidates) {
@@ -129,10 +344,28 @@ function extractRequest(order: unknown): LaunchPackRequest {
   return demoRequest;
 }
 
-function getId(event: CrooEvent, keys: string[]): string | undefined {
+function capOrderFromOrder(order: Order, fallbackStatus: string): CapOrderProof {
+  return buildCapOrderProof({
+    status: order.status || fallbackStatus,
+    orderId: order.orderId,
+    negotiationId: order.negotiationId,
+    chainOrderId: order.chainOrderId,
+    price: order.price,
+    paymentToken: order.paymentToken,
+    createTxHash: order.createTxHash,
+    payTxHash: order.payTxHash,
+    deliverTxHash: order.deliverTxHash
+  });
+}
+
+function getId(event: Event, keys: string[]): string | undefined {
+  const raw = event.raw ?? {};
   for (const key of keys) {
-    const value = event[key];
-    if (typeof value === "string" && value.length > 0) return value;
+    const eventValue = event[key as keyof Event];
+    if (typeof eventValue === "string" && eventValue.length > 0) return eventValue;
+
+    const rawValue = raw[key];
+    if (typeof rawValue === "string" && rawValue.length > 0) return rawValue;
   }
   return undefined;
 }
@@ -150,6 +383,10 @@ function requireEnv(name: string): string {
   const value = process.env[name];
   if (!value) throw new Error(`Missing required environment variable: ${name}`);
   return value;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function printLaunchPack(label: string, launchPack: LaunchPack) {

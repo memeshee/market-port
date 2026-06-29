@@ -289,7 +289,7 @@ h3 {
 
 .receipt-strip {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   border-bottom: 1px solid rgba(23, 23, 23, 0.1);
   background: #111;
   color: #fff;
@@ -363,6 +363,16 @@ h3 {
 .badge.ready {
   background: rgba(14, 165, 164, 0.16);
   color: #0a6261;
+}
+
+.badge.fix_first {
+  background: rgba(228, 160, 24, 0.18);
+  color: #7b560e;
+}
+
+.badge.reject_market {
+  background: rgba(211, 66, 66, 0.16);
+  color: #8b2323;
 }
 
 .score-box {
@@ -495,6 +505,118 @@ h3 {
   margin-bottom: 0;
   color: #343a37;
   line-height: 1.45;
+}
+
+.verdict-card {
+  display: grid;
+  gap: 10px;
+}
+
+.verdict-card p {
+  margin-bottom: 0;
+  color: #343a37;
+  line-height: 1.5;
+}
+
+.proof-summary {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 14px;
+}
+
+.proof-summary p {
+  margin-bottom: 0;
+  color: #343a37;
+  line-height: 1.5;
+}
+
+.proof-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.proof-stat,
+.cap-order,
+.proof-card {
+  border: 1px solid rgba(23, 23, 23, 0.08);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.proof-stat {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+}
+
+.proof-stat span,
+.proof-line span {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.proof-stat strong {
+  color: #111;
+  font-size: 18px;
+  line-height: 1.1;
+}
+
+.cap-order {
+  display: grid;
+  gap: 9px;
+  margin-bottom: 14px;
+  padding: 14px;
+}
+
+.proof-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.proof-card {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 14px;
+}
+
+.proof-card strong,
+.cap-order strong {
+  line-height: 1.25;
+}
+
+.proof-line {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.proof-line strong {
+  overflow-wrap: anywhere;
+  color: #343a37;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.proof-error {
+  border-radius: 8px;
+  background: rgba(211, 66, 66, 0.08);
+  color: #8b2323;
+  padding: 8px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.proof-flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
 }
 
 .task-list {
@@ -664,6 +786,11 @@ h3 {
   }
 
   .caption-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .proof-grid,
+  .proof-metrics {
     grid-template-columns: 1fr;
   }
 }

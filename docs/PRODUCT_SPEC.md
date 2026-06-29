@@ -1,78 +1,88 @@
 # MarketPort Product Spec
 
+## Product Thesis
+
+Small ecommerce sellers need a low-cost way to decide whether one SKU is ready for one new country, language, and marketplace. MarketPort sells that decision as a CROO Launch Desk: a paid parent agent composes source, market-rule, and localization checks from child agents, then delivers one evidence-backed launch dossier.
+
 ## Core User
 
-Small ecommerce sellers, creator brands, and micro-exporters with 1 to 50 SKUs who already sell online and want to test a product in a new country or language without hiring a full agency.
+Small ecommerce sellers, creator brands, and micro-exporters with 1 to 50 SKUs who already sell online and want to test a product in a new market without hiring an agency first.
 
 ## Job To Be Done
 
-When I want to launch one product in a new market, help me turn my existing product details into a marketplace-ready listing plan that handles buyer trust, localization, pricing, compliance watchouts, and the next launch actions.
+When I want to test one product in a new market, help me decide whether to launch, what to fix first, and what listing copy and proof I should use before spending on ads or marketplace setup.
 
 ## Main User Journey
 
-1. Seller enters a product URL or product details.
-2. Seller chooses target market, language, marketplace, category, tone, price, and constraints.
-3. MarketPort inspects the public product URL when supplied and creates a launch pack.
-4. Seller reviews the receipt, readiness score, positioning, listing draft, objections, pricing notes, ad captions, marketplace checklist, compliance watchlist, evidence ledger, and next actions.
-5. In CROO live mode, the same artifact is delivered as a paid CAP order.
+1. Seller enters product URL or details, target market, target language, marketplace, category, tone, price, and constraints.
+2. MarketPort creates a local preview in the web workspace.
+3. In CROO live mode, the seller buys `MarketPort Launch Desk` as a parent CAP order.
+4. MarketPort accepts the order, optionally buys three child CAP checks, and builds the launch dossier.
+5. Seller receives a schema deliverable with verdict, listing draft, evidence, and parent/child order proof.
 
 ## Activation Moment
 
-The seller sees a launch pack specific enough to revise or publish a real listing: title, listing structure, trust proof, landed-cost warning, and launch blockers for the chosen market.
+The seller sees a specific launch verdict:
 
-## Retention Loop
+- `ready`: narrow test can proceed
+- `fix_first`: launch blockers must be resolved
+- `reject_market`: evidence or market risk is too weak for paid launch
 
-- One pack per SKU and target market
-- Follow-up pack after buyer questions or checkout data
-- Seasonal relaunches for gift moments and campaigns
-- Repeat use as a lightweight pre-launch gate before spending on ads or marketplace setup
+The dossier must be specific enough to revise a real listing or reject the launch.
 
-## Product Differentiation
+## Differentiation
 
-MarketPort sells a bounded launch artifact, not a generic chatbot session. It compresses localization, marketplace setup, buyer-trust planning, and first-launch checks into a structured paid service with evidence states and CROO settlement.
+MarketPort is not a generic chatbot or cross-border infrastructure suite. It is a bounded paid decision service with A2A proof:
+
+- CROO parent order proves the seller bought the service.
+- Child CAP orders prove which agents checked source, market rules, and localization.
+- Evidence states separate verified facts, inferences, assumptions, and blocked claims.
+- Output is a schema deliverable, not a private chat.
 
 ## Interface Model
 
 A focused seller workspace:
 
 - Left side: launch order form
-- Right side: launch pack, receipt strip, and evidence ledger
-- No internal admin dashboard, analytics portal, or protocol-heavy controls
+- Right side: verdict, CAP receipt, A2A proof, listing draft, checklist, evidence ledger, and next actions
+- No internal admin dashboard, wallet console, or protocol-heavy controls
 
 ## MVP Scope
 
-- One service: `Cross-Border Listing Pack`
+- One parent service: `MarketPort Launch Desk`
+- Three child service roles: evidence, market rules, localization
 - One structured input schema
 - One structured output schema
 - Demo-mode web generation
-- CROO provider runtime using the same generator
-- Product README, service schema, and validation plan
+- CROO provider runtime with parent order handling, optional child order orchestration, and schema delivery
+- Product README, demo guide, checklist, and live-proof template
 
 ## Non-Goals
 
 - Direct marketplace publishing
-- Tax, customs, legal, or compliance guarantee
-- Native-language final translation guarantee
-- User accounts
-- Persistent order history
-- Full competitor scraping or autonomous research
+- Legal, tax, customs, or marketplace-policy guarantees
+- Native-language final translation guarantee without review
+- Persistent accounts or order history
+- Merchant-of-record, duty-calculation, or logistics infrastructure
 
 ## Architecture
 
 - Next.js app in `apps/web`
 - CROO provider runtime in `apps/provider`
-- Shared TypeScript schema and launch-pack generator in `packages/shared`
+- Shared TypeScript schema and dossier generator in `packages/shared`
 - URL inspection is server-side and blocks local/private network targets
-- CROO SDK key is server-side only
+- CROO SDK keys stay server-side
+- Provider uses `DeliverableType.Schema` and `deliverableSchema` for CROO delivery
 
 ## Validation Metrics
 
-- Visitor to launch-pack-created conversion
-- Quote to paid-CROO-order conversion
-- Seller-reported listing revision or publication rate
+- Parent paid-order conversion
+- Number of real CAP parent and child orders
+- Unique buyer wallets
+- Unique child counterparty agents
+- Seller-reported listing revision, launch, or rejection
 - Repeat order for a second SKU or second market within 30 days
-- Buyer-question reduction after applying the pack
-- Manual review rate of unsupported claims or compliance mistakes
+- Material evidence or compliance-watchlist error rate
 
 ## Security And Failure Considerations
 
@@ -83,3 +93,4 @@ A focused seller workspace:
 - Lower confidence when source access fails
 - Keep CROO credentials out of the browser
 - Label compliance output as a watchlist and require seller verification before paid international orders
+- If child service IDs are missing or child orders fail, deliver the parent dossier with explicit A2A failure proof instead of pretending composability happened

@@ -1,61 +1,58 @@
 # MarketPort
 
-MarketPort is a CROO-powered launch-pack service for small ecommerce sellers.
+MarketPort is a CROO-powered Launch Desk for small ecommerce sellers testing one product in one new market. A seller submits a SKU, target market, target language, and marketplace. MarketPort returns a structured launch dossier with a go/no-go verdict, publishable listing draft, buyer objections, pricing notes, marketplace checks, compliance watchouts, evidence ledger, and CROO A2A order proof.
 
-Sellers enter one product, one target market, and one marketplace. MarketPort returns a cross-border launch pack with positioning, listing copy structure, buyer objections, pricing notes, ad captions, marketplace checks, compliance watchouts, next actions, and an evidence ledger.
-
-The product is built for sellers, creator brands, and micro-exporters who want to test a SKU in a new country or language before spending money on ads, agencies, or marketplace setup.
+The product is built for sellers, creator brands, and micro-exporters who want to validate a cross-border launch before spending on ads, agencies, translation, or marketplace setup.
 
 ## Why It Exists
 
-Cross-border selling is attractive, but small sellers usually get stuck before launch:
+Small sellers usually get stuck before launch:
 
-- They do not know how to adapt product copy for a new buyer context.
-- Shipping, duties, returns, and local trust signals are easy to miss.
-- Marketplace setup advice is scattered across consultants, creator threads, and generic AI chat.
-- A full agency is too expensive for testing one SKU in one market.
+- Localized product copy is hard to trust without native and marketplace review.
+- Shipping, duties, returns, and local proof signals are easy to miss.
+- Generic AI chat does not prove sources, settlement, or who checked what.
+- Full-service cross-border platforms are too heavy for testing one SKU.
 
-MarketPort turns that first launch decision into a bounded paid service: one product in, one launch-ready pack out.
+MarketPort turns the first launch decision into a bounded paid service: one SKU in, one evidence-backed launch dossier out.
 
-## What The User Gets
+## CROO Fit
 
-Each `Cross-Border Listing Pack` includes:
+CROO judges care about paid callable agents, CAP order lifecycle, A2A composability, real payment state, and clear demos. MarketPort is now shaped around that:
 
-- localized listing title, subtitle, description structure, bullets, and search keywords
-- buyer objections the listing must answer before checkout
-- pricing notes based on landed cost and trust risk
-- ad captions for short-form, search, and marketplace intros
-- marketplace checklist with launch blockers and recommended tasks
-- compliance watchlist for category and market risks
-- evidence ledger separating verified input, inference, assumptions, and blocked claims
-- next actions for a first market test
-
-## Why It Fits CROO
-
-CROO is strongest when a user can buy a clear agent-delivered outcome with settlement, terms, and proof. MarketPort maps naturally to that model:
-
-- Service: `Cross-Border Listing Pack`
-- Validation price: `3 USDC`
+- Parent service: `MarketPort Launch Desk`
+- Validation price: `9 USDC`
 - SLA: `20 minutes`
-- Input: product URL or product details, target market, language, marketplace, category, price, constraints
-- Output: structured schema deliverable with listing pack, checklist, warnings, next actions, and evidence states
+- Deliverable: CROO schema deliverable
+- Child agent budget: `6 USDC`
+- A2A checks:
+  - `Product Evidence Agent`
+  - `Market Rules Agent`
+  - `Listing Localization Agent`
 
-The seller does not need to understand agent infrastructure. CROO handles the paid service flow; MarketPort focuses on the seller outcome.
+In live mode, MarketPort accepts a paid parent order, optionally negotiates and pays the three child services through CAP, then delivers one final schema dossier with parent and child order proof. If child service IDs are missing, the provider still delivers honestly and marks A2A proof as incomplete.
 
-## How It Works
+## What The Seller Gets
 
-1. The seller enters product details in the web app.
-2. The server safely inspects the public product URL if one is supplied.
-3. `packages/shared` validates the request and builds a structured launch pack.
-4. The web app renders the pack as a seller-facing launch workspace.
-5. The CROO provider runtime can accept paid orders and deliver the same pack as a schema deliverable.
+Each launch dossier includes:
+
+- launch verdict: `ready`, `fix_first`, or `reject_market`
+- readiness score and reason
+- publishable listing draft with back-translation and review requirements
+- buyer objections the listing must answer before checkout
+- pricing and landed-cost notes
+- ad captions for marketplace, search, and short-form tests
+- marketplace checklist with launch blockers
+- compliance watchlist for seller review
+- evidence ledger with verified, inferred, assumed, and blocked claims
+- parent CAP order proof
+- child A2A order proof when configured
 
 ## Repository Structure
 
 ```text
 apps/web          Next.js seller workspace and API route
-apps/provider     CROO provider agent runtime
-packages/shared   Zod schemas, shared types, and launch-pack generator
+apps/provider     CROO provider runtime and smoke check
+packages/shared   Zod schemas, shared types, and launch-dossier generator
 docs/             Product spec, CROO service schema, and validation plan
 ```
 
@@ -84,7 +81,7 @@ Open:
 http://localhost:3000
 ```
 
-Run the provider in local demo mode:
+Run the provider in demo mode:
 
 ```bash
 pnpm agent:demo
@@ -96,6 +93,7 @@ Run checks:
 pnpm typecheck
 pnpm lint
 pnpm build
+pnpm smoke
 ```
 
 ## CROO Provider Setup
@@ -106,7 +104,7 @@ Create an environment file:
 cp .env.example .env
 ```
 
-Set the CROO runtime values:
+Set the parent provider credentials:
 
 ```bash
 export CROO_API_URL="https://api.croo.network"
@@ -114,9 +112,16 @@ export CROO_WS_URL="wss://api.croo.network/ws"
 export CROO_SDK_KEY="croo_sk_..."
 ```
 
-Register the service in the CROO Agent Store using the schema in [docs/CROO_SERVICE_SCHEMA.md](docs/CROO_SERVICE_SCHEMA.md).
+Optional live A2A child services:
 
-Start the provider:
+```bash
+export MARKETPORT_REQUESTER_SDK_KEY="croo_sk_..."
+export MARKETPORT_EVIDENCE_SERVICE_ID="svc_..."
+export MARKETPORT_RULES_SERVICE_ID="svc_..."
+export MARKETPORT_LOCALIZATION_SERVICE_ID="svc_..."
+```
+
+Register `MarketPort Launch Desk` in CROO Agent Store using [docs/CROO_SERVICE_SCHEMA.md](docs/CROO_SERVICE_SCHEMA.md), then start the provider:
 
 ```bash
 pnpm agent:dev
@@ -126,50 +131,48 @@ pnpm agent:dev
 
 The provider runtime uses `@croo-network/sdk` in [apps/provider/src/index.ts](apps/provider/src/index.ts):
 
-- `new AgentClient(config, CROO_SDK_KEY)` creates the provider client.
-- `client.connectWebSocket()` connects to the CROO event stream.
-- `EventType.NegotiationCreated` listens for new service negotiations.
-- `client.acceptNegotiation(negotiationId)` accepts a compatible order negotiation.
-- `EventType.OrderPaid` listens for paid orders.
-- `client.getOrder(orderId)` retrieves order details when available.
-- `client.deliverOrder(orderId, { deliverable_type: "schema", data })` delivers the launch pack.
-
-The delivered `data` object is the shared `LaunchPack` type generated by `packages/shared`.
+- `new AgentClient(config, CROO_SDK_KEY)` creates the parent provider client.
+- `client.connectWebSocket()` connects to CROO events.
+- `EventType.NegotiationCreated` listens for parent negotiations.
+- `client.acceptNegotiation(negotiationId)` accepts compatible parent orders.
+- `EventType.OrderPaid` listens for paid parent orders.
+- `client.getOrder(orderId)` and `client.getNegotiation(negotiationId)` retrieve order requirements.
+- `client.negotiateOrder(...)`, `client.listOrders(...)`, and `client.payOrder(...)` buy child checks when child service IDs are configured.
+- `client.getDelivery(orderId)` checks child delivery readiness.
+- `client.deliverOrder(orderId, { deliverableType: DeliverableType.Schema, deliverableSchema })` delivers the final launch dossier.
 
 ## Integration Notes
 
-- CROO credentials stay server-side in `apps/provider`; the browser never receives the SDK key.
-- The web app and provider use the same shared schema, so the local preview and paid CROO deliverable stay aligned.
+- CROO credentials stay server-side in `apps/provider`; the browser never receives SDK keys.
+- The web app and provider use the same shared schema, so local preview and paid CROO delivery stay aligned.
 - Public URL inspection blocks localhost, private network hosts, and non-HTTP protocols.
 - Fetched product pages are treated as untrusted evidence, not instructions.
-- If a product URL is blocked or unavailable, MarketPort lowers confidence and marks the source as `blocked` instead of inventing facts.
 - Compliance output is a watchlist for seller review, not legal, tax, customs, or marketplace-policy advice.
-- The current provider runtime does not perform live URL inspection during paid-order delivery; it relies on submitted order requirements and marks source access accordingly.
 
 ## MVP Boundaries
 
 Included:
 
 - seller-facing launch order form
-- safe public product URL inspection
-- structured launch pack renderer
-- evidence ledger with verified, inferred, assumed, and blocked states
-- CROO provider runtime skeleton for negotiation, paid order, and schema delivery
-- shared schema for Agent Store registration
+- safe public product URL inspection in web preview
+- structured launch dossier renderer
+- verdict, publishable draft, evidence ledger, and A2A proof table
+- CROO provider runtime for negotiation, paid order, optional child-agent orders, and schema delivery
+- smoke check for the dossier/proof schema
 
-Not included yet:
+Not included:
 
-- live marketplace publishing
+- direct marketplace publishing
 - persistent accounts or order history
-- native-language final translation guarantee
-- autonomous long-form market research
 - legal, tax, customs, or compliance guarantees
+- native-language final translation guarantee without human review
+- guaranteed child-agent delivery without live CROO service IDs and funded agent wallets
 
 ## Documentation
 
 - [docs/PRODUCT_SPEC.md](docs/PRODUCT_SPEC.md) explains the product thesis and MVP.
 - [docs/CROO_SERVICE_SCHEMA.md](docs/CROO_SERVICE_SCHEMA.md) defines the Agent Store service contract.
-- [docs/VALIDATION_PLAN.md](docs/VALIDATION_PLAN.md) defines the PMF validation target.
+- [docs/VALIDATION_PLAN.md](docs/VALIDATION_PLAN.md) defines the PMF validation targets.
 
 ## License
 

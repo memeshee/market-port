@@ -3,7 +3,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "MarketPort",
-  description: "Cross-border launch packs for ecommerce sellers.",
+  description: "CROO A2A launch dossiers for ecommerce sellers.",
   applicationName: "MarketPort",
   icons: {
     icon: "/icon.svg"
