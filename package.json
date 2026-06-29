@@ -1,0 +1,25 @@
+{
+  "name": "marketport",
+  "version": "0.1.0",
+  "license": "MIT",
+  "private": true,
+  "packageManager": "pnpm@11.1.1",
+  "scripts": {
+    "dev": "pnpm --filter @marketport/web dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "pnpm -r lint",
+    "agent:dev": "pnpm --filter @marketport/provider dev",
+    "agent:demo": "pnpm --filter @marketport/provider demo"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "sharp",
+      "unrs-resolver"
+    ]
+  },
+  "devDependencies": {
+    "playwright": "^1.61.1"
+  }
+}
