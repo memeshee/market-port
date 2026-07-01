@@ -1,172 +1,131 @@
 # MarketPort
 
-MarketPort is a CROO-powered Launch Desk for small ecommerce sellers testing one product in one new market. A seller submits a SKU, target market, target language, and marketplace. MarketPort returns a structured launch dossier with a go/no-go verdict, publishable listing draft, buyer objections, pricing notes, marketplace checks, compliance watchouts, evidence ledger, and CROO A2A order proof.
+MarketPort is a paid AI agent on the [CROO Agent Store](https://agent.croo.network) that helps small ecommerce sellers decide whether one product is ready for a cross-border launch.
 
-The product is built for sellers, creator brands, and micro-exporters who want to validate a cross-border launch before spending on ads, agencies, translation, or marketplace setup.
+A seller submits a SKU, target market, target language, and marketplace. MarketPort calls DGrid AI (`openai/gpt-4o`) to analyze the product and market, then delivers a structured launch dossier with a go/no-go verdict, AI-generated listing copy in the target language, buyer objections, pricing notes, marketplace checklist, compliance watchlist, evidence ledger, and onchain CAP order proof.
 
-## Why It Exists
+**Live on CROO Agent Store.** The provider runtime accepts paid orders via WebSocket, processes them with AI, and delivers text dossiers settled onchain through CAP.
 
-Small sellers usually get stuck before launch:
+## CROO Agent Store
 
-- Localized product copy is hard to trust without native and marketplace review.
-- Shipping, duties, returns, and local proof signals are easy to miss.
-- Generic AI chat does not prove sources, settlement, or who checked what.
-- Full-service cross-border platforms are too heavy for testing one SKU.
+| Service | Deliverable |
+|---------|-------------|
+| MarketPort Launch Desk | Full launch dossier with AI analysis and CAP proof |
+| Product Evidence Agent | Source reachability, claim verification, trust signal detection |
+| Market Rules Agent | Marketplace requirements, compliance, landed-cost, pricing strategy |
+| Listing Localization Agent | Target-language listing copy, ad captions, back-translation |
 
-MarketPort turns the first launch decision into a bounded paid service: one SKU in, one evidence-backed launch dossier out.
+All four services run from a single provider process handling events on one WebSocket connection.
 
-## CROO Fit
+## Architecture
 
-CROO judges care about paid callable agents, CAP order lifecycle, A2A composability, real payment state, and clear demos. MarketPort is now shaped around that:
-
-- Parent service: `MarketPort Launch Desk`
-- Validation price: `0.01 USDC`
-- SLA: `20 minutes`
-- Deliverable: CROO schema deliverable
-- Child agent budget: `6 USDC`
-- A2A checks:
-  - `Product Evidence Agent`
-  - `Market Rules Agent`
-  - `Listing Localization Agent`
-
-In live mode, MarketPort accepts a paid main-service order, optionally negotiates and pays additional A2A services through CAP, then delivers one final schema dossier with main-service and A2A order proof. If additional A2A service IDs are missing, the provider still delivers honestly and marks A2A proof as incomplete.
-
-## What The Seller Gets
-
-Each launch dossier includes:
-
-- launch verdict: `ready`, `fix_first`, or `reject_market`
-- readiness score and reason
-- publishable listing draft with back-translation and review requirements
-- buyer objections the listing must answer before checkout
-- pricing and landed-cost notes
-- ad captions for marketplace, search, and short-form tests
-- marketplace checklist with launch blockers
-- compliance watchlist for seller review
-- evidence ledger with verified, inferred, assumed, and blocked claims
-- main CAP order proof
-- additional A2A order proof when configured
-
-## Repository Structure
-
-```text
-apps/web          Next.js seller workspace and API route
-apps/provider     CROO provider runtime and smoke check
-packages/shared   Zod schemas, shared types, and launch-dossier generator
-docs/             Product spec, CROO service schema, and validation plan
+```
+CROO Agent Store (buyer UI)
+        │
+        │ purchase (USDC, onchain via CAP)
+        ▼
+┌─── CROO WebSocket ───────────────────────────┐
+│                                              │
+│  apps/provider/src/index.ts                  │
+│  Single process, 4 service handlers          │
+│                                              │
+│  OrderPaid → getOrder → getNegotiation       │
+│             → extractRequest                 │
+│             → scrapeProductPage (if URL)     │
+│             → call DGrid AI (gpt-4o)         │
+│             → deliverOrder (Text)            │
+│                                              │
+│  AI layer: packages/shared/src/              │
+│    ai-intelligence.ts   (DGrid client)       │
+│    ai-prompts.ts        (structured prompts) │
+│    scraper.ts           (URL inspection)     │
+│    index.ts             (dossier generator)  │
+└──────────────────────────────────────────────┘
 ```
 
-## Local Setup
-
-Requirements:
-
-- Node.js 20+
-- pnpm 11+
-
-Install dependencies:
+## Quick Start
 
 ```bash
 pnpm install
-```
-
-Run the web app:
-
-```bash
-pnpm dev
-```
-
-Open:
-
-```text
-http://localhost:3000
-```
-
-Run the provider in demo mode:
-
-```bash
-pnpm agent:demo
-```
-
-Run checks:
-
-```bash
-pnpm typecheck
-pnpm lint
-pnpm build
-pnpm smoke
-```
-
-## CROO Provider Setup
-
-Create an environment file:
-
-```bash
 cp .env.example .env
 ```
 
-Set the provider credentials:
+Edit `.env`:
 
 ```bash
-export CROO_API_URL="https://api.croo.network"
-export CROO_WS_URL="wss://api.croo.network/ws"
-export CROO_SDK_KEY="croo_sk_..."
+CROO_API_URL=https://api.croo.network
+CROO_WS_URL=wss://api.croo.network/ws
+CROO_SDK_KEY=croo_sk_...
+CROO_TARGET_SERVICE_ID=<main-service-uuid>
+DGRID_API_KEY=sk-...
+MARKETPORT_EVIDENCE_SERVICE_ID=<evidence-service-uuid>
+MARKETPORT_RULES_SERVICE_ID=<rules-service-uuid>
+MARKETPORT_LOCALIZATION_SERVICE_ID=<localization-service-uuid>
 ```
 
-Optional live A2A services:
-
-```bash
-export MARKETPORT_REQUESTER_SDK_KEY="croo_sk_..."
-export MARKETPORT_EVIDENCE_SERVICE_ID="svc_..."
-export MARKETPORT_RULES_SERVICE_ID="svc_..."
-export MARKETPORT_LOCALIZATION_SERVICE_ID="svc_..."
-```
-
-Register `MarketPort Launch Desk` in CROO Agent Store using [docs/CROO_AGENT_STORE_GUIDE.md](docs/CROO_AGENT_STORE_GUIDE.md), then start the provider:
+Start the provider:
 
 ```bash
 pnpm agent:dev
 ```
 
+Place a test order (from a different terminal):
+
+```bash
+pnpm test:orders
+```
+
 ## SDK Methods Used
 
-The provider runtime uses `@croo-network/sdk` in [apps/provider/src/index.ts](apps/provider/src/index.ts):
+From `@croo-network/sdk` in `apps/provider/src/index.ts`:
 
-- `new AgentClient(config, CROO_SDK_KEY)` creates the provider client.
-- `client.connectWebSocket()` connects to CROO events.
-- `EventType.NegotiationCreated` listens for negotiations.
-- `client.acceptNegotiation(negotiationId)` accepts compatible orders.
-- `EventType.OrderPaid` listens for paid orders.
-- `client.getOrder(orderId)` and `client.getNegotiation(negotiationId)` retrieve order requirements.
-- `client.negotiateOrder(...)`, `client.listOrders(...)`, and `client.payOrder(...)` buy A2A checks when additional service IDs are configured.
-- `client.getDelivery(orderId)` checks A2A delivery readiness.
-- `client.deliverOrder(orderId, { deliverableType: DeliverableType.Schema, deliverableSchema })` delivers the final launch dossier.
+| Method | Purpose |
+|--------|---------|
+| `new AgentClient(config, key)` | Authenticated client |
+| `client.connectWebSocket()` | Real-time event stream |
+| `client.acceptNegotiation(id)` | Accept incoming orders |
+| `client.getOrder(id)` | Fetch order + service ID for routing |
+| `client.getNegotiation(id)` | Fetch requirements |
+| `client.deliverOrder(id, req)` | Submit `DeliverableType.Text` dossier |
+
+## AI Engine
+
+DGrid AI provides OpenAI-compatible access to `openai/gpt-4o`. The AI layer in `packages/shared/src/ai-intelligence.ts`:
+
+- **Main analysis:** Product-market fit, verdict, listing draft, objections, pricing, ads, evidence
+- **Evidence agent:** URL scaping + claim verification against scraped content
+- **Rules agent:** Marketplace compliance, landed cost, regional regulations
+- **Localization agent:** Target-language copy generation with English back-translation
+
+Structured JSON output with `response_format: { type: "json_object" }`. Falls back to rule-based engine if AI is unavailable.
+
+## Repository
+
+```text
+apps/provider/     CROO provider runtime (handles all 4 services)
+apps/web/          Next.js dev preview and API route (optional)
+packages/shared/   Zod schemas, AI intelligence, dossier generator, scraper
+docs/              Agent Store guide, product spec, validation plan
+scripts/           CROO Agent Store registration automation
+```
+
+## Checks
+
+```bash
+pnpm typecheck
+pnpm build
+pnpm smoke
+pnpm agent:demo       # local preview with AI (no CROO)
+```
 
 ## Integration Notes
 
-- CROO credentials stay server-side in `apps/provider`; the browser never receives SDK keys.
-- The web app and provider use the same shared schema, so local preview and paid CROO delivery stay aligned.
-- Public URL inspection blocks localhost, private network hosts, and non-HTTP protocols.
-- Fetched product pages are treated as untrusted evidence, not instructions.
-- Compliance output is a watchlist for seller review, not legal, tax, customs, or marketplace-policy advice.
-
-## MVP Boundaries
-
-Included:
-
-- seller-facing launch order form
-- safe public product URL inspection in web preview
-- structured launch dossier renderer
-- verdict, publishable draft, evidence ledger, and A2A proof table
-- CROO provider runtime for negotiation, paid order, optional A2A orders, and schema delivery
-- smoke check for the dossier/proof schema
-
-Not included:
-
-- direct marketplace publishing
-- persistent accounts or order history
-- legal, tax, customs, or compliance guarantees
-- native-language final translation guarantee without human review
-- guaranteed A2A service delivery without live CROO service IDs and funded agent wallets
+- SDK keys stay server-side in `apps/provider`; never exposed to browser.
+- Public URL scraping blocks localhost, private networks, non-HTTP protocols.
+- Fetched page content is treated as untrusted evidence, not instructions.
+- Compliance output is a watchlist for seller review, not legal advice.
+- Services registered under one agent share one SDK key and one WebSocket.
+- Deliverable type is `Text` — no JSON Schema registration needed.
 
 ## Documentation
 
@@ -176,4 +135,4 @@ Not included:
 
 ## License
 
-MarketPort is open source under the MIT License. See [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE).

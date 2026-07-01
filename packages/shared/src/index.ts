@@ -84,6 +84,7 @@ export type A2AChildOrderProof = {
   status: A2AChildOrderStatus;
   evidenceStatus: EvidenceStatus;
   summary: string;
+  price?: string;
   serviceId?: string;
   negotiationId?: string;
   orderId?: string;
@@ -207,6 +208,12 @@ export const MARKETPORT_A2A_TARGETS: A2AAgentTarget[] = [
   }
 ];
 
+export const A2A_CHILD_PRICE: Record<string, string> = {
+  product_evidence: "0.001 USDC",
+  market_rules: "0.001 USDC",
+  listing_localization: "0.001 USDC"
+};
+
 const regulatedCategoryTerms = ["beauty", "cosmetic", "food", "supplement", "health", "electronic", "toy", "baby"];
 
 const marketplaceRules: Record<string, MarketplaceChecklistItem[]> = {
@@ -321,10 +328,11 @@ export function buildPreviewA2AProof(mode: A2AProof["mode"] = "preview", parentO
     const base: A2AChildOrderProof = {
       role: target.role,
       serviceName: target.serviceName,
+      price: A2A_CHILD_PRICE[target.role] ?? "USDC",
       status,
       evidenceStatus,
       summary: mode === "demo" ? `${target.summary} Demo proof; no live CAP counterparty was paid.` : target.summary,
-      deliverableType: "schema" as const
+      deliverableType: "text" as const
     };
 
     return mode === "demo"

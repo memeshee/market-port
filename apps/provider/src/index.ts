@@ -10,6 +10,7 @@ import {
   type PayOrderResult
 } from "@croo-network/sdk";
 import {
+  A2A_CHILD_PRICE,
   MARKETPORT_A2A_TARGETS,
   analyzeEvidence,
   analyzeLocalization,
@@ -317,6 +318,7 @@ async function collectA2AProof(
       childOrders: configuredTargets.map((target) => ({
         role: target.role,
         serviceName: target.serviceName,
+        price: childPrice(target.role),
         status: "planned",
         evidenceStatus: "assumption",
         summary: target.summary
@@ -333,6 +335,7 @@ async function collectA2AProof(
       childOrders: configuredTargets.map((target) => ({
         role: target.role,
         serviceName: target.serviceName,
+        price: childPrice(target.role),
         ...(target.serviceId ? { serviceId: target.serviceId } : {}),
         status: "planned" as const,
         evidenceStatus: "assumption" as const,
@@ -349,6 +352,7 @@ async function collectA2AProof(
       childOrders.push({
         role: target.role,
         serviceName: target.serviceName,
+        price: childPrice(target.role),
         status: "planned",
         evidenceStatus: "assumption",
         summary: target.summary
@@ -378,6 +382,7 @@ async function runChildOrder(
     return {
       role: target.role,
       serviceName: target.serviceName,
+      price: childPrice(target.role),
       status: "failed",
       evidenceStatus: "blocked",
       summary: `Missing ${target.envVar}.`,
@@ -393,11 +398,12 @@ async function runChildOrder(
     const negotiatedProof: A2AChildOrderProof = {
       role: target.role,
       serviceName: target.serviceName,
+      price: childPrice(target.role),
       serviceId,
       negotiationId: negotiation.negotiationId,
       status: "negotiated",
       evidenceStatus: "inference",
-      deliverableType: "schema",
+      deliverableType: "text",
       summary: `${target.serviceName} negotiation created; waiting for provider acceptance.`
     };
     const order = await waitForOrderByNegotiation(client, negotiation.negotiationId, waitMs);
@@ -421,6 +427,7 @@ async function runChildOrder(
     return {
       role: target.role,
       serviceName: target.serviceName,
+      price: childPrice(target.role),
       serviceId,
       status: "failed",
       evidenceStatus: "blocked",
@@ -497,13 +504,14 @@ function childProofFromPayment(
   return {
     role: target.role,
     serviceName: target.serviceName,
+    price: childPrice(target.role),
     serviceId,
     negotiationId,
     orderId: paid.order.orderId,
     paymentTxHash: paid.txHash,
     status: "paid",
     evidenceStatus: "verified",
-    deliverableType: "schema",
+    deliverableType: "text",
     summary: `${target.serviceName} was paid through CAP; delivery collection is pending or timed out.`
   };
 }
@@ -664,6 +672,10 @@ function redactSecretString(value: string): string {
   return value
     .replace(/croo_sk_[A-Za-z0-9_-]+/g, "croo_sk_...redacted")
     .replace(/([?&]key=)[^&\s]+/g, "$1redacted");
+}
+
+function childPrice(role: string): string {
+  return A2A_CHILD_PRICE[role] ?? "USDC";
 }
 
 function sleep(ms: number): Promise<void> {

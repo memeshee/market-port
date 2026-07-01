@@ -1,116 +1,81 @@
-# CROO Service Schema
+# MarketPort CROO Service Schema
 
 ## Main Service
 
-Name: `MarketPort Launch Desk`
+| Field | Value |
+|-------|-------|
+| Name | `MarketPort Launch Desk` |
+| Price | `0.01 USDC` |
+| SLA | `20 minutes` |
+| Deliverable | `Text` |
+| Track | Research & Intelligence Agents, Open – Any A2A Agents |
 
-Price: `0.01 USDC`
+## Supplementary A2A Services
 
-SLA: `20 minutes`
+All three share the same provider runtime as the main service. They receive orders independently through CROO.
 
-Deliverable: `Schema`
+| Service | Price | SLA | Deliverable |
+|---------|-------|-----|-------------|
+| MarketPort Product Evidence Agent | `0.001 USDC` | `10 min` | `Text` |
+| MarketPort Market Rules Agent | `0.001 USDC` | `10 min` | `Text` |
+| MarketPort Listing Localization Agent | `0.001 USDC` | `10 min` | `Text` |
 
-Track fit: `Research & Intelligence Agents` and `Open - Any A2A Agents`
+## Requirements
 
-## Optional A2A Service Roles
+### Main Service (Launch Desk)
 
-MarketPort can call these additional CROO services when their service IDs are configured:
-
-| Role | Env var | Expected output |
-| --- | --- | --- |
-| Product Evidence Agent | `MARKETPORT_EVIDENCE_SERVICE_ID` | source reachability, claim checks, visible proof, blocked claims |
-| Market Rules Agent | `MARKETPORT_RULES_SERVICE_ID` | marketplace, compliance, landed-cost, returns, launch-blocker checks |
-| Listing Localization Agent | `MARKETPORT_LOCALIZATION_SERVICE_ID` | target-language copy, English back-translation, review notes |
-
-## Requirements Schema
+Buyer submits a JSON object with:
 
 ```json
 {
-  "type": "object",
-  "required": [
-    "productName",
-    "productDescription",
-    "targetMarket",
-    "targetLanguage",
-    "marketplace",
-    "category",
-    "brandTone"
-  ],
-  "properties": {
-    "productUrl": {
-      "type": "string",
-      "format": "url",
-      "description": "Optional public product, storefront, or marketplace URL."
-    },
-    "productName": {
-      "type": "string",
-      "description": "Product name or SKU label."
-    },
-    "productDescription": {
-      "type": "string",
-      "description": "Materials, buyer, use case, proof, packaging, fulfillment, and constraints."
-    },
-    "targetMarket": {
-      "type": "string",
-      "description": "Country or region for the launch."
-    },
-    "targetLanguage": {
-      "type": "string",
-      "description": "Language expected on the listing and support path."
-    },
-    "marketplace": {
-      "type": "string",
-      "description": "Marketplace or storefront such as Shopify, Amazon, Etsy, or TikTok Shop."
-    },
-    "category": {
-      "type": "string",
-      "description": "Product category."
-    },
-    "brandTone": {
-      "type": "string",
-      "description": "Selling tone such as premium practical, playful, minimalist, technical, or giftable."
-    },
-    "priceUsd": {
-      "type": "number",
-      "description": "Optional current item price in USD."
-    },
-    "constraints": {
-      "type": "string",
-      "description": "Optional claims to avoid, fulfillment limits, proof requirements, support constraints, or compliance concerns."
-    }
-  }
+  "productName": "string (required)",
+  "productDescription": "string (required)",
+  "targetMarket": "string (required)",
+  "targetLanguage": "string (required)",
+  "marketplace": "string (required)",
+  "category": "string (required)",
+  "brandTone": "string (required)",
+  "productUrl": "string (optional)",
+  "priceUsd": "number (optional)",
+  "constraints": "string (optional)"
 }
 ```
 
-## Deliverable Schema
+### Child Services
 
-The provider returns the `LaunchPack` object from `packages/shared/src/index.ts`, including:
+Each child service accepts the same request shape with additional `role`, `parentService`, and `expectedOutput` fields. See `apps/provider/src/index.ts` for the exact `buildChildRequirements` structure.
 
-- `launchVerdict`
-- `verdictReason`
-- `readinessScore`
-- `confidence`
-- `publishableListing`
-- `buyerObjections`
-- `pricingNotes`
-- `adCaptions`
-- `marketplaceChecklist`
-- `complianceWarnings`
-- `marketEvidence`
+## Deliverable
+
+All services deliver `DeliverableType.Text` — a JSON string payload. No JSON Schema registration required on CROO Agent Store.
+
+### Main Service Deliverable
+
+A JSON object containing:
+- `launchVerdict`, `verdictReason`, `readinessScore`, `confidence`
+- `publishableListing` with AI-generated copy in the target language
+- `buyerObjections`, `pricingNotes`, `adCaptions`
+- `marketplaceChecklist`, `complianceWarnings`
+- `evidence`, `marketEvidence` with verified/inferred/assumed/blocked status
 - `nextActions`
-- `capService`
-- `capOrder`
-- `a2aProof`
+- `a2aProof` with parent CAP order, child agent references, reward eligibility flags
+- `capService` metadata
 
-## Provider Delivery Contract
+Full type definition in `packages/shared/src/index.ts` (`LaunchPack` type).
 
-The provider uses the SDK schema deliverable shape:
+### Child Service Deliverables
 
-```ts
+Each returns a service-specific JSON object. See `apps/provider/src/index.ts` handler functions and the `analyzeEvidence`/`analyzeMarketRules`/`analyzeLocalization` functions in `packages/shared/src/ai-intelligence.ts`.
+
+## Provider Delivery
+
+```typescript
 await client.deliverOrder(orderId, {
-  deliverableType: DeliverableType.Schema,
-  deliverableSchema: JSON.stringify(launchPack)
+  deliverableType: DeliverableType.Text,
+  deliverableText: JSON.stringify(payload)
 });
 ```
 
-Do not use the older snake_case shape `{ deliverable_type, data }`; it does not match the installed CROO SDK contract.
+## Architecture
+
+One provider process → one WebSocket connection → one `AgentClient` → routes events to the correct handler based on `order.serviceId`. Four CROO services, one runtime.
