@@ -1,8 +1,11 @@
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import {
   AgentClient,
   DeliverableType,
   EventType,
   type Event,
+  type Logger,
   type Order,
   type PayOrderResult
 } from "@croo-network/sdk";
@@ -35,6 +38,8 @@ const demoRequest: LaunchPackRequest = {
   constraints: "Avoid unsupported health claims. Make shipping, duties, returns, and Arabic support clear before checkout."
 };
 
+loadLocalEnv();
+
 async function main() {
   if (process.env.MARKETPORT_DEMO === "1" || !process.env.CROO_SDK_KEY) {
     const parentOrder = buildCapOrderProof({
@@ -42,7 +47,7 @@ async function main() {
       orderId: "demo_parent_order",
       negotiationId: "demo_parent_negotiation",
       chainOrderId: "demo_chain_order",
-      price: "9 USDC",
+      price: "0.01 USDC",
       paymentToken: "USDC",
       createTxHash: "demo_create_tx",
       payTxHash: "demo_pay_tx",
@@ -67,11 +72,11 @@ async function startCrooProvider() {
   const config = {
     baseURL: process.env.CROO_API_URL ?? "https://api.croo.network",
     wsURL: process.env.CROO_WS_URL ?? "wss://api.croo.network/ws",
-    logger: console
+    logger: redactingLogger
   };
   const providerKey = requireEnv("CROO_SDK_KEY");
   const providerClient = new AgentClient(config, providerKey);
-  const requesterClient = new AgentClient(config, process.env.MARKETPORT_REQUESTER_SDK_KEY ?? providerKey);
+  const requesterClient = new AgentClient(config, getOptionalEnv("MARKETPORT_REQUESTER_SDK_KEY") ?? providerKey);
 
   const stream = await providerClient.connectWebSocket();
 
@@ -379,10 +384,90 @@ function getPath(value: unknown, path: string[]): unknown {
   return current;
 }
 
+function loadLocalEnv() {
+  const cwd = process.cwd();
+  const directories = [resolve(cwd, "../.."), dirname(cwd), cwd];
+  const envFiles = new Set<string>();
+
+  for (const directory of directories) {
+    envFiles.add(resolve(directory, ".env"));
+  }
+  for (const directory of directories) {
+    envFiles.add(resolve(directory, ".env.local"));
+  }
+
+  const values = new Map<string, string>();
+
+  for (const file of envFiles) {
+    if (!existsSync(file)) continue;
+
+    const content = readFileSync(file, "utf8");
+    for (const line of content.split(/\r?\n/)) {
+      const parsed = parseEnvLine(line);
+      if (!parsed) continue;
+      values.set(parsed.key, parsed.value);
+    }
+  }
+
+  for (const [key, value] of values) {
+    if (!process.env[key]) process.env[key] = value;
+  }
+}
+
+function parseEnvLine(line: string): { key: string; value: string } | null {
+  const match = line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/);
+  if (!match) return null;
+
+  const [, key = "", rawValue = ""] = match;
+  let value = rawValue.trim();
+  if (!key || key.startsWith("#")) return null;
+
+  if (
+    (value.startsWith('"') && value.endsWith('"')) ||
+    (value.startsWith("'") && value.endsWith("'"))
+  ) {
+    value = value.slice(1, -1);
+  }
+
+  return { key, value };
+}
+
 function requireEnv(name: string): string {
-  const value = process.env[name];
+  const value = getOptionalEnv(name);
   if (!value) throw new Error(`Missing required environment variable: ${name}`);
   return value;
+}
+
+function getOptionalEnv(name: string): string | undefined {
+  const value = process.env[name]?.trim();
+  return value ? value : undefined;
+}
+
+const redactingLogger: Logger = {
+  info: (message, ...args) => console.info(message, ...args.map(redactSecrets)),
+  warn: (message, ...args) => console.warn(message, ...args.map(redactSecrets)),
+  error: (message, ...args) => console.error(message, ...args.map(redactSecrets)),
+  debug: (message, ...args) => console.debug(message, ...args.map(redactSecrets))
+};
+
+function redactSecrets(value: unknown): unknown {
+  if (typeof value === "string") return redactSecretString(value);
+
+  if (Array.isArray(value)) return value.map(redactSecrets);
+
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, nestedValue]) => [key, redactSecrets(nestedValue)])
+    );
+  }
+
+  return value;
+}
+
+function redactSecretString(value: string): string {
+  return value
+    .replace(/croo_sk_[A-Za-z0-9_-]+/g, "croo_sk_...redacted")
+    .replace(/([?&]key=)[^&\s]+/g, "$1redacted");
 }
 
 function sleep(ms: number): Promise<void> {

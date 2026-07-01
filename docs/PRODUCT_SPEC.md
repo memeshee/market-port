@@ -49,8 +49,8 @@ A focused seller workspace:
 
 ## MVP Scope
 
-- One parent service: `MarketPort Launch Desk`
-- Three child service roles: evidence, market rules, localization
+- One main service: `MarketPort Launch Desk`
+- Three optional A2A service roles: evidence, market rules, localization
 - One structured input schema
 - One structured output schema
 - Demo-mode web generation
@@ -93,4 +93,4 @@ A focused seller workspace:
 - Lower confidence when source access fails
 - Keep CROO credentials out of the browser
 - Label compliance output as a watchlist and require seller verification before paid international orders
-- If child service IDs are missing or child orders fail, deliver the parent dossier with explicit A2A failure proof instead of pretending composability happened
+- If additional A2A service IDs are missing or A2A orders fail, deliver the main dossier with explicit A2A failure proof instead of pretending composability happened

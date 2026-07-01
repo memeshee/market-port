@@ -1,10 +1,10 @@
 # CROO Service Schema
 
-## Parent Service
+## Main Service
 
 Name: `MarketPort Launch Desk`
 
-Price: `9 USDC`
+Price: `0.01 USDC`
 
 SLA: `20 minutes`
 
@@ -12,9 +12,9 @@ Deliverable: `Schema`
 
 Track fit: `Research & Intelligence Agents` and `Open - Any A2A Agents`
 
-## Child Service Roles
+## Optional A2A Service Roles
 
-MarketPort can call these child services when their service IDs are configured:
+MarketPort can call these additional CROO services when their service IDs are configured:
 
 | Role | Env var | Expected output |
 | --- | --- | --- |

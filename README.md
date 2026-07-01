@@ -20,7 +20,7 @@ MarketPort turns the first launch decision into a bounded paid service: one SKU 
 CROO judges care about paid callable agents, CAP order lifecycle, A2A composability, real payment state, and clear demos. MarketPort is now shaped around that:
 
 - Parent service: `MarketPort Launch Desk`
-- Validation price: `9 USDC`
+- Validation price: `0.01 USDC`
 - SLA: `20 minutes`
 - Deliverable: CROO schema deliverable
 - Child agent budget: `6 USDC`
@@ -29,7 +29,7 @@ CROO judges care about paid callable agents, CAP order lifecycle, A2A composabil
   - `Market Rules Agent`
   - `Listing Localization Agent`
 
-In live mode, MarketPort accepts a paid parent order, optionally negotiates and pays the three child services through CAP, then delivers one final schema dossier with parent and child order proof. If child service IDs are missing, the provider still delivers honestly and marks A2A proof as incomplete.
+In live mode, MarketPort accepts a paid main-service order, optionally negotiates and pays additional A2A services through CAP, then delivers one final schema dossier with main-service and A2A order proof. If additional A2A service IDs are missing, the provider still delivers honestly and marks A2A proof as incomplete.
 
 ## What The Seller Gets
 
@@ -44,8 +44,8 @@ Each launch dossier includes:
 - marketplace checklist with launch blockers
 - compliance watchlist for seller review
 - evidence ledger with verified, inferred, assumed, and blocked claims
-- parent CAP order proof
-- child A2A order proof when configured
+- main CAP order proof
+- additional A2A order proof when configured
 
 ## Repository Structure
 
@@ -104,7 +104,7 @@ Create an environment file:
 cp .env.example .env
 ```
 
-Set the parent provider credentials:
+Set the provider credentials:
 
 ```bash
 export CROO_API_URL="https://api.croo.network"
@@ -112,7 +112,7 @@ export CROO_WS_URL="wss://api.croo.network/ws"
 export CROO_SDK_KEY="croo_sk_..."
 ```
 
-Optional live A2A child services:
+Optional live A2A services:
 
 ```bash
 export MARKETPORT_REQUESTER_SDK_KEY="croo_sk_..."
@@ -121,7 +121,7 @@ export MARKETPORT_RULES_SERVICE_ID="svc_..."
 export MARKETPORT_LOCALIZATION_SERVICE_ID="svc_..."
 ```
 
-Register `MarketPort Launch Desk` in CROO Agent Store using [docs/CROO_SERVICE_SCHEMA.md](docs/CROO_SERVICE_SCHEMA.md), then start the provider:
+Register `MarketPort Launch Desk` in CROO Agent Store using [docs/CROO_AGENT_STORE_GUIDE.md](docs/CROO_AGENT_STORE_GUIDE.md), then start the provider:
 
 ```bash
 pnpm agent:dev
@@ -131,14 +131,14 @@ pnpm agent:dev
 
 The provider runtime uses `@croo-network/sdk` in [apps/provider/src/index.ts](apps/provider/src/index.ts):
 
-- `new AgentClient(config, CROO_SDK_KEY)` creates the parent provider client.
+- `new AgentClient(config, CROO_SDK_KEY)` creates the provider client.
 - `client.connectWebSocket()` connects to CROO events.
-- `EventType.NegotiationCreated` listens for parent negotiations.
-- `client.acceptNegotiation(negotiationId)` accepts compatible parent orders.
-- `EventType.OrderPaid` listens for paid parent orders.
+- `EventType.NegotiationCreated` listens for negotiations.
+- `client.acceptNegotiation(negotiationId)` accepts compatible orders.
+- `EventType.OrderPaid` listens for paid orders.
 - `client.getOrder(orderId)` and `client.getNegotiation(negotiationId)` retrieve order requirements.
-- `client.negotiateOrder(...)`, `client.listOrders(...)`, and `client.payOrder(...)` buy child checks when child service IDs are configured.
-- `client.getDelivery(orderId)` checks child delivery readiness.
+- `client.negotiateOrder(...)`, `client.listOrders(...)`, and `client.payOrder(...)` buy A2A checks when additional service IDs are configured.
+- `client.getDelivery(orderId)` checks A2A delivery readiness.
 - `client.deliverOrder(orderId, { deliverableType: DeliverableType.Schema, deliverableSchema })` delivers the final launch dossier.
 
 ## Integration Notes
@@ -157,7 +157,7 @@ Included:
 - safe public product URL inspection in web preview
 - structured launch dossier renderer
 - verdict, publishable draft, evidence ledger, and A2A proof table
-- CROO provider runtime for negotiation, paid order, optional child-agent orders, and schema delivery
+- CROO provider runtime for negotiation, paid order, optional A2A orders, and schema delivery
 - smoke check for the dossier/proof schema
 
 Not included:
@@ -166,7 +166,7 @@ Not included:
 - persistent accounts or order history
 - legal, tax, customs, or compliance guarantees
 - native-language final translation guarantee without human review
-- guaranteed child-agent delivery without live CROO service IDs and funded agent wallets
+- guaranteed A2A service delivery without live CROO service IDs and funded agent wallets
 
 ## Documentation
 

@@ -26,7 +26,7 @@ Small sellers will pay for a fast cross-border launch decision if it helps them 
 2. Register or partner with child evidence, rules, and localization agents.
 3. Fund requester/provider agent wallets for live CAP payments.
 4. Run at least five seller-style parent orders.
-5. Record parent/child order IDs, buyer wallets, pay txs, and delivery txs in `LIVE_PROOF.md`.
+5. Record main-service and A2A order IDs, buyer wallets, pay txs, and delivery txs.
 6. Recruit sellers from Shopify, Etsy, TikTok Shop, and cross-border ecommerce communities.
 7. Ask each seller whether the dossier changed listing copy, launch timing, pricing, compliance checks, or ad tests.
 

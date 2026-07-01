@@ -19,7 +19,7 @@ const parentOrder = buildCapOrderProof({
   status: "completed",
   orderId: "smoke_parent_order",
   negotiationId: "smoke_parent_negotiation",
-  price: "9 USDC",
+  price: "0.01 USDC",
   paymentToken: "USDC",
   payTxHash: "smoke_pay_tx"
 });
