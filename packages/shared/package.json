@@ -11,9 +11,11 @@
     "lint": "tsc --noEmit"
   },
   "dependencies": {
+    "openai": "^6.45.0",
     "zod": "^3.25.76"
   },
   "devDependencies": {
+    "@types/node": "^22.20.0",
     "typescript": "^5.8.3"
   }
 }

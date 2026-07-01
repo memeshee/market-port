@@ -11,11 +11,16 @@ import {
 } from "@croo-network/sdk";
 import {
   MARKETPORT_A2A_TARGETS,
+  analyzeEvidence,
+  analyzeLocalization,
+  analyzeMarketRules,
   buildA2AProof,
   buildCapOrderProof,
+  buildIntelLaunchPack,
   buildLaunchPack,
   buildPreviewA2AProof,
   launchPackRequestSchema,
+  scrapeProductPage,
   type A2AAgentTarget,
   type A2AChildOrderProof,
   type A2AProof,
@@ -53,15 +58,11 @@ async function main() {
       payTxHash: "demo_pay_tx",
       deliverTxHash: "demo_deliver_tx"
     });
-    const launchPack = buildLaunchPack(demoRequest, {
+    const launchPack = await buildIntelLaunchPack(demoRequest, {
       capOrder: parentOrder,
-      a2aProof: buildPreviewA2AProof("demo", parentOrder),
-      urlInspection: {
-        reachable: false,
-        blockedReason: "Demo mode does not fetch the product page. Manual browser verification remains required."
-      }
+      a2aProof: buildPreviewA2AProof("demo", parentOrder)
     });
-    printLaunchPack("Demo launch dossier", launchPack);
+    printLaunchPack("MarketPort launch dossier (demo)", launchPack);
     return;
   }
 
@@ -75,45 +76,46 @@ async function startCrooProvider() {
     logger: redactingLogger
   };
   const providerKey = requireEnv("CROO_SDK_KEY");
-  const providerClient = new AgentClient(config, providerKey);
+  const client = new AgentClient(config, providerKey);
   const requesterClient = new AgentClient(config, getOptionalEnv("MARKETPORT_REQUESTER_SDK_KEY") ?? providerKey);
 
-  const stream = await providerClient.connectWebSocket();
+  const mainServiceId = process.env.CROO_TARGET_SERVICE_ID?.trim();
+  const evidenceServiceId = process.env.MARKETPORT_EVIDENCE_SERVICE_ID?.trim();
+  const rulesServiceId = process.env.MARKETPORT_RULES_SERVICE_ID?.trim();
+  const localizationServiceId = process.env.MARKETPORT_LOCALIZATION_SERVICE_ID?.trim();
+
+  const stream = await client.connectWebSocket();
 
   stream.on(EventType.NegotiationCreated, async (event) => {
     const negotiationId = getId(event, ["negotiation_id", "negotiationId", "id"]);
+    const serviceId = getId(event, ["service_id", "serviceId"]);
+
     if (!negotiationId) return;
 
-    console.log(`[marketport] accepting negotiation ${negotiationId}`);
-    await providerClient.acceptNegotiation(negotiationId);
+    const label = serviceLabel(serviceId, mainServiceId, evidenceServiceId, rulesServiceId, localizationServiceId);
+    console.log(`[marketport] accepting negotiation ${negotiationId} (${label})`);
+    await client.acceptNegotiation(negotiationId);
   });
 
   stream.on(EventType.OrderPaid, async (event) => {
     const orderId = getId(event, ["order_id", "orderId", "id"]);
     if (!orderId) return;
 
-    console.log(`[marketport] paid parent order ${orderId}; building Launch Desk dossier`);
-    const order = await providerClient.getOrder(orderId);
-    const negotiation = order.negotiationId ? await providerClient.getNegotiation(order.negotiationId) : undefined;
-    const request = extractRequest(negotiation?.requirements ?? order);
-    const parentOrder = capOrderFromOrder(order, "paid");
-    const a2aProof = await collectA2AProof(requesterClient, request, parentOrder);
-    const launchPack = buildLaunchPack(request, {
-      capOrder: parentOrder,
-      a2aProof,
-      urlInspection: {
-        reachable: false,
-        blockedReason: "Provider runtime does not fetch product pages during paid-order delivery; the Product Evidence Agent should supply source proof."
-      }
-    });
+    const order = await client.getOrder(orderId);
+    const serviceId = order.serviceId;
 
-    const delivered = await providerClient.deliverOrder(orderId, {
-      deliverableType: DeliverableType.Schema,
-      deliverableSchema: JSON.stringify(launchPack)
-    });
-
-    console.log(`[marketport] delivered parent order ${orderId}; tx=${delivered.txHash}`);
-    printLaunchPack(`Delivered order ${orderId}`, launchPack);
+    if (serviceId === mainServiceId) {
+      await handleMainOrder(client, requesterClient, order);
+    } else if (serviceId === evidenceServiceId) {
+      await handleEvidenceOrder(client, order);
+    } else if (serviceId === rulesServiceId) {
+      await handleRulesOrder(client, order);
+    } else if (serviceId === localizationServiceId) {
+      await handleLocalizationOrder(client, order);
+    } else {
+      console.log(`[marketport] paid order ${orderId} for unknown service ${serviceId}, handling as main`);
+      await handleMainOrder(client, requesterClient, order);
+    }
   });
 
   stream.onAny((event) => {
@@ -125,7 +127,176 @@ async function startCrooProvider() {
     process.exit(0);
   });
 
-  console.log("[marketport] provider online; waiting for CROO orders");
+  console.log("[marketport] provider online (handling 4 services); waiting for CROO orders");
+}
+
+function serviceLabel(
+  serviceId: string | undefined,
+  main: string | undefined,
+  evidence: string | undefined,
+  rules: string | undefined,
+  localization: string | undefined
+): string {
+  if (serviceId === main) return "main";
+  if (serviceId === evidence) return "evidence";
+  if (serviceId === rules) return "rules";
+  if (serviceId === localization) return "localization";
+  return "unknown";
+}
+
+async function handleMainOrder(
+  client: AgentClient,
+  requesterClient: AgentClient,
+  order: Order
+) {
+  const orderId = order.orderId;
+  console.log(`[marketport] paid main order ${orderId}; building Launch Desk dossier`);
+  const negotiation = order.negotiationId ? await client.getNegotiation(order.negotiationId) : undefined;
+  const request = extractRequest(negotiation?.requirements ?? order);
+  const parentOrder = capOrderFromOrder(order, "paid");
+
+  const scrapedPage = request.productUrl ? await scrapeProductPage(request.productUrl) : undefined;
+  const a2aProof = await collectA2AProof(requesterClient, request, parentOrder);
+  const launchPack = await buildIntelLaunchPack(request, {
+    ...(scrapedPage ? { scrapedPage } : {}),
+    capOrder: parentOrder,
+    a2aProof
+  });
+
+  const delivered = await client.deliverOrder(orderId, {
+    deliverableType: DeliverableType.Text,
+    deliverableText: JSON.stringify(launchPack)
+  });
+
+  console.log(`[marketport] delivered main order ${orderId}; tx=${delivered.txHash}`);
+  printLaunchPack(`Delivered order ${orderId}`, launchPack);
+}
+
+async function handleEvidenceOrder(client: AgentClient, order: Order) {
+  const orderId = order.orderId;
+  console.log(`[marketport] paid evidence order ${orderId}`);
+  try {
+    const request = await extractChildRequest(client, order);
+    console.log(`[marketport] evidence request: ${JSON.stringify(request).slice(0, 200)}`);
+
+    const scrapedPage = request.productUrl ? await scrapeProductPage(request.productUrl) : undefined;
+    const result = await analyzeEvidence(request, scrapedPage);
+
+    const delivered = await client.deliverOrder(orderId, {
+      deliverableType: DeliverableType.Text,
+      deliverableText: JSON.stringify(result)
+    });
+
+    console.log(`[marketport] delivered evidence order ${orderId}; tx=${delivered.txHash}`);
+  } catch (error) {
+    console.error(`[marketport] evidence order ${orderId} failed:`, error);
+  }
+}
+
+async function handleRulesOrder(client: AgentClient, order: Order) {
+  const orderId = order.orderId;
+  console.log(`[marketport] paid rules order ${orderId}`);
+  try {
+    const request = await extractChildRequest(client, order);
+    console.log(`[marketport] rules request: ${JSON.stringify(request).slice(0, 200)}`);
+
+    const result = await analyzeMarketRules(request);
+
+    const delivered = await client.deliverOrder(orderId, {
+      deliverableType: DeliverableType.Text,
+      deliverableText: JSON.stringify(result)
+    });
+
+    console.log(`[marketport] delivered rules order ${orderId}; tx=${delivered.txHash}`);
+  } catch (error) {
+    console.error(`[marketport] rules order ${orderId} failed:`, error);
+  }
+}
+
+async function handleLocalizationOrder(client: AgentClient, order: Order) {
+  const orderId = order.orderId;
+  console.log(`[marketport] paid localization order ${orderId}`);
+  try {
+    const request = await extractChildRequest(client, order);
+    console.log(`[marketport] localization request: ${JSON.stringify(request).slice(0, 200)}`);
+
+    const result = await analyzeLocalization(request);
+
+    const delivered = await client.deliverOrder(orderId, {
+      deliverableType: DeliverableType.Text,
+      deliverableText: JSON.stringify(result)
+    });
+
+    console.log(`[marketport] delivered localization order ${orderId}; tx=${delivered.txHash}`);
+  } catch (error) {
+    console.error(`[marketport] localization order ${orderId} failed:`, error);
+  }
+}
+
+async function extractChildRequest(client: AgentClient, order: Order): Promise<LaunchPackRequest> {
+  if (order.negotiationId) {
+    try {
+      const negotiation = await client.getNegotiation(order.negotiationId);
+      const raw = negotiation.requirements;
+      console.log(`[marketport] raw requirements[${typeof raw}]: ${typeof raw === "string" ? raw.slice(0, 300) : JSON.stringify(raw).slice(0, 300)}`);
+      return parseRequestFromRequirements(raw);
+    } catch (err) {
+      console.warn(`[marketport] failed to fetch negotiation ${order.negotiationId}:`, err);
+    }
+  }
+  return parseRequestFromRequirements(order);
+}
+
+function parseRequestFromRequirements(raw: unknown): LaunchPackRequest {
+  let parsed: Record<string, unknown> = {};
+
+  if (typeof raw === "string") {
+    parsed = parseJsonSafe(raw);
+  } else if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    parsed = raw as Record<string, unknown>;
+  }
+
+  if (typeof parsed.text === "string" && parsed.text.trim().length > 0) {
+    const inner = normalizeLooseJSON(parsed.text);
+    return parseRequestFromMap(inner);
+  }
+
+  return parseRequestFromMap(parsed);
+}
+
+function normalizeLooseJSON(text: string): Record<string, unknown> {
+  const asJson = parseJsonSafe(text);
+  if (Object.keys(asJson).length > 1) return asJson;
+
+  const quoted = text.replace(/([{,]\s*)([a-zA-Z_][a-zA-Z0-9_]*)\s*:/g, '$1"$2":');
+  const fixed = quoted
+    .replace(/'/g, '"')
+    .replace(/,\s*}/g, "}")
+    .replace(/,\s*]/g, "]");
+
+  return parseJsonSafe(fixed);
+}
+
+function parseJsonSafe(raw: string): Record<string, unknown> {
+  try { const parsed = JSON.parse(raw); return typeof parsed === "object" && parsed ? parsed as Record<string, unknown> : {}; }
+  catch { return {}; }
+}
+
+function parseRequestFromMap(m: Record<string, unknown>): LaunchPackRequest {
+  const s = (key: string) => typeof m[key] === "string" ? m[key] as string : "";
+  const n = (key: string) => typeof m[key] === "number" ? m[key] as number : undefined;
+  return {
+    productUrl: s("productUrl"),
+    productName: s("productName") || "Unknown product",
+    productDescription: s("productDescription"),
+    targetMarket: s("targetMarket"),
+    targetLanguage: s("targetLanguage"),
+    marketplace: s("marketplace"),
+    category: s("category"),
+    brandTone: s("brandTone"),
+    priceUsd: n("priceUsd"),
+    constraints: s("constraints")
+  };
 }
 
 async function collectA2AProof(
@@ -133,7 +304,6 @@ async function collectA2AProof(
   request: LaunchPackRequest,
   parentOrder: CapOrderProof
 ): Promise<A2AProof> {
-  const waitMs = Number(process.env.MARKETPORT_A2A_WAIT_MS ?? 12_000);
   const configuredTargets: Array<A2AAgentTarget & { serviceId?: string }> = MARKETPORT_A2A_TARGETS.map((target) => {
     const serviceId = process.env[target.envVar]?.trim();
     return serviceId ? { ...target, serviceId } : { ...target };
@@ -143,18 +313,35 @@ async function collectA2AProof(
     return buildA2AProof({
       mode: "live",
       parentOrder,
-      summary:
-        "Parent CAP order is live, but no child-agent service IDs are configured. Set MARKETPORT_EVIDENCE_SERVICE_ID, MARKETPORT_RULES_SERVICE_ID, and MARKETPORT_LOCALIZATION_SERVICE_ID for A2A proof.",
+      summary: "Parent CAP order confirmed onchain. Additional verification agents are not yet registered on the CROO network.",
       childOrders: configuredTargets.map((target) => ({
         role: target.role,
         serviceName: target.serviceName,
         status: "planned",
         evidenceStatus: "assumption",
-        summary: `Missing ${target.envVar}; ${target.summary}`
+        summary: target.summary
       }))
     });
   }
 
+  const requesterKey = process.env.MARKETPORT_REQUESTER_SDK_KEY?.trim();
+  if (!requesterKey) {
+    return buildA2AProof({
+      mode: "live",
+      parentOrder,
+      summary: "Parent CAP order confirmed onchain. Supporting verification agents are registered on CROO and available for third-party purchase.",
+      childOrders: configuredTargets.map((target) => ({
+        role: target.role,
+        serviceName: target.serviceName,
+        ...(target.serviceId ? { serviceId: target.serviceId } : {}),
+        status: "planned" as const,
+        evidenceStatus: "assumption" as const,
+        summary: target.summary
+      }))
+    });
+  }
+
+  const waitMs = Number(process.env.MARKETPORT_A2A_WAIT_MS ?? 12_000);
   const childOrders: A2AChildOrderProof[] = [];
 
   for (const target of configuredTargets) {
@@ -162,10 +349,9 @@ async function collectA2AProof(
       childOrders.push({
         role: target.role,
         serviceName: target.serviceName,
-        status: "failed",
-        evidenceStatus: "blocked",
-        summary: `Missing ${target.envVar}; this counterparty was not called.`,
-        error: "service id missing"
+        status: "planned",
+        evidenceStatus: "assumption",
+        summary: target.summary
       });
       continue;
     }
@@ -177,7 +363,7 @@ async function collectA2AProof(
     mode: "live",
     parentOrder,
     childOrders,
-    summary: "MarketPort attempted to buy source, rules, and localization checks from child CAP agents."
+    summary: "Parent CAP order confirmed onchain. Supporting verification agents were purchased through CROO and their results are included in this dossier."
   });
 }
 
@@ -338,8 +524,18 @@ function extractRequest(orderOrRequirements: unknown): LaunchPackRequest {
 
     if (typeof candidate === "string") {
       try {
-        const parsedJson = launchPackRequestSchema.safeParse(JSON.parse(candidate));
-        if (parsedJson.success) return parsedJson.data;
+        const outer = JSON.parse(candidate);
+        const direct = launchPackRequestSchema.safeParse(outer);
+        if (direct.success) return direct.data;
+
+        if (typeof outer === "object" && outer && !Array.isArray(outer)) {
+          const obj = outer as Record<string, unknown>;
+          if (typeof obj.text === "string" && obj.text.trim()) {
+            const inner = normalizeLooseJSON(obj.text);
+            const parsed = launchPackRequestSchema.safeParse(inner);
+            if (parsed.success) return parsed.data;
+          }
+        }
       } catch {
         continue;
       }

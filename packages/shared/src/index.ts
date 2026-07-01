@@ -1,5 +1,10 @@
 import { z } from "zod";
 
+export { type ScrapedPage, scrapeProductPage } from "./scraper.js";
+export { type AILaunchAnalysis, analyzeLaunch, analyzeEvidence, analyzeMarketRules, analyzeLocalization } from "./ai-intelligence.js";
+import { analyzeLaunch } from "./ai-intelligence.js";
+import type { ScrapedPage } from "./scraper.js";
+
 export const launchPackRequestSchema = z.object({
   productUrl: z.string().url("Enter a valid public product URL.").optional().or(z.literal("")),
   productName: z.string().min(2, "Name the product.").max(120),
@@ -141,7 +146,7 @@ export type LaunchPack = {
     serviceName: string;
     priceUsd: number;
     slaMinutes: number;
-    deliverableType: "schema";
+    deliverableType: "text" | "schema";
     currency: "USDC";
     network: "Base";
     childAgentBudgetUsd: number;
@@ -300,7 +305,7 @@ export function buildLaunchPack(input: LaunchPackRequest, options: BuildLaunchPa
       serviceName: "MarketPort Launch Desk",
       priceUsd: 9,
       slaMinutes: 20,
-      deliverableType: "schema",
+      deliverableType: "text",
       currency: "USDC",
       network: "Base",
       childAgentBudgetUsd: 6
@@ -832,4 +837,63 @@ function formatList(items: string[]): string {
   if (items.length === 2) return `${items[0]} and ${items[1]}`;
   const last = items[items.length - 1] ?? "";
   return `${items.slice(0, -1).join(", ")}, and ${last}`;
+}
+
+type BuildIntelLaunchPackOptions = {
+  scrapedPage?: ScrapedPage;
+  now?: Date;
+  a2aProof?: A2AProof;
+  capOrder?: CapOrderProof;
+};
+
+export async function buildIntelLaunchPack(input: LaunchPackRequest, options: BuildIntelLaunchPackOptions = {}): Promise<LaunchPack> {
+  const now = options.now ?? new Date();
+  const ruleBased = buildLaunchPack(input, options as BuildLaunchPackOptions);
+
+  try {
+    const analysis = await analyzeLaunch(input, options.scrapedPage);
+    const normalized = {
+      productUrl: (input.productUrl || "").trim(),
+      productName: input.productName.trim(),
+      targetMarket: input.targetMarket.trim(),
+      targetLanguage: input.targetLanguage.trim(),
+      marketplace: input.marketplace.trim(),
+      category: input.category.trim(),
+      brandTone: input.brandTone.trim(),
+      priceUsd: input.priceUsd ?? 0,
+      constraints: (input.constraints || "").trim()
+    };
+
+    return {
+      id: ruleBased.id,
+      createdAt: ruleBased.createdAt,
+      productUrl: normalized.productUrl,
+      productName: normalized.productName,
+      targetMarket: normalized.targetMarket,
+      targetLanguage: normalized.targetLanguage,
+      marketplace: normalized.marketplace,
+      readinessScore: ruleBased.readinessScore,
+      confidence: analysis.confidence,
+      launchVerdict: analysis.launchVerdict,
+      verdictReason: analysis.verdictReason,
+      headline: analysis.headline,
+      positioning: analysis.positioning,
+      localizedListing: analysis.localizedListing,
+      publishableListing: analysis.publishableListing,
+      buyerObjections: analysis.buyerObjections,
+      pricingNotes: analysis.pricingNotes,
+      adCaptions: analysis.adCaptions,
+      marketplaceChecklist: analysis.marketplaceChecklist,
+      complianceWarnings: analysis.complianceWarnings,
+      evidence: analysis.marketEvidence,
+      marketEvidence: analysis.marketEvidence,
+      nextActions: analysis.nextActions,
+      a2aProof: ruleBased.a2aProof,
+      ...(options.capOrder ? { capOrder: options.capOrder } : {}),
+      capService: ruleBased.capService
+    };
+  } catch (error) {
+    console.warn("[marketport] AI analysis unavailable, using rule-based dossier:", error instanceof Error ? error.message : error);
+    return ruleBased;
+  }
 }

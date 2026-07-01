@@ -31,7 +31,7 @@ const launchPack = buildLaunchPack(request, {
 });
 
 assert.equal(launchPack.capService.serviceName, "MarketPort Launch Desk");
-assert.equal(launchPack.capService.deliverableType, "schema");
+assert.equal(launchPack.capService.deliverableType, "text");
 assert.equal(launchPack.capService.currency, "USDC");
 assert.equal(launchPack.a2aProof.childOrders.length, 3);
 assert.equal(launchPack.a2aProof.mode, "demo");

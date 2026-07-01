@@ -1,6 +1,6 @@
-import { buildLaunchPack, launchPackRequestSchema } from "@marketport/shared";
+import { buildIntelLaunchPack, launchPackRequestSchema } from "@marketport/shared";
 import { NextRequest, NextResponse } from "next/server";
-import { inspectPublicUrl } from "@/lib/url-inspection";
+import { scrapeProductPage } from "@marketport/shared";
 
 export async function POST(request: NextRequest) {
   const body: unknown = await request.json().catch(() => null);
@@ -15,8 +15,8 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const inspection = parsed.data.productUrl ? await inspectPublicUrl(parsed.data.productUrl) : undefined;
-  const launchPack = buildLaunchPack(parsed.data, inspection ? { urlInspection: inspection } : {});
+  const scrapedPage = parsed.data.productUrl ? await scrapeProductPage(parsed.data.productUrl) : undefined;
+  const launchPack = await buildIntelLaunchPack(parsed.data, scrapedPage ? { scrapedPage } : {});
 
   return NextResponse.json({ launchPack });
 }
