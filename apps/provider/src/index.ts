@@ -88,34 +88,42 @@ async function startCrooProvider() {
   const stream = await client.connectWebSocket();
 
   stream.on(EventType.NegotiationCreated, async (event) => {
-    const negotiationId = getId(event, ["negotiation_id", "negotiationId", "id"]);
-    const serviceId = getId(event, ["service_id", "serviceId"]);
+    try {
+      const negotiationId = getId(event, ["negotiation_id", "negotiationId", "id"]);
+      const serviceId = getId(event, ["service_id", "serviceId"]);
 
-    if (!negotiationId) return;
+      if (!negotiationId) return;
 
-    const label = serviceLabel(serviceId, mainServiceId, evidenceServiceId, rulesServiceId, localizationServiceId);
-    console.log(`[marketport] accepting negotiation ${negotiationId} (${label})`);
-    await client.acceptNegotiation(negotiationId);
+      const label = serviceLabel(serviceId, mainServiceId, evidenceServiceId, rulesServiceId, localizationServiceId);
+      console.log(`[marketport] accepting negotiation ${negotiationId} (${label})`);
+      await retry(() => client.acceptNegotiation(negotiationId), "acceptNegotiation");
+    } catch (error) {
+      console.error(`[marketport] negotiation accept failed:`, error instanceof Error ? error.message : error);
+    }
   });
 
   stream.on(EventType.OrderPaid, async (event) => {
     const orderId = getId(event, ["order_id", "orderId", "id"]);
     if (!orderId) return;
 
-    const order = await client.getOrder(orderId);
-    const serviceId = order.serviceId;
+    try {
+      const order = await retry(() => client.getOrder(orderId), "getOrder");
+      const serviceId = order.serviceId;
 
-    if (serviceId === mainServiceId) {
-      await handleMainOrder(client, requesterClient, order);
-    } else if (serviceId === evidenceServiceId) {
-      await handleEvidenceOrder(client, order);
-    } else if (serviceId === rulesServiceId) {
-      await handleRulesOrder(client, order);
-    } else if (serviceId === localizationServiceId) {
-      await handleLocalizationOrder(client, order);
-    } else {
-      console.log(`[marketport] paid order ${orderId} for unknown service ${serviceId}, handling as main`);
-      await handleMainOrder(client, requesterClient, order);
+      if (serviceId === mainServiceId) {
+        await handleMainOrder(client, requesterClient, order);
+      } else if (serviceId === evidenceServiceId) {
+        await handleEvidenceOrder(client, order);
+      } else if (serviceId === rulesServiceId) {
+        await handleRulesOrder(client, order);
+      } else if (serviceId === localizationServiceId) {
+        await handleLocalizationOrder(client, order);
+      } else {
+        console.log(`[marketport] paid order ${orderId} for unknown service ${serviceId}, handling as main`);
+        await handleMainOrder(client, requesterClient, order);
+      }
+    } catch (error) {
+      console.error(`[marketport] order ${orderId} fatal, skipping:`, error instanceof Error ? error.message : error);
     }
   });
 
@@ -129,6 +137,14 @@ async function startCrooProvider() {
   });
 
   console.log("[marketport] provider online (handling 4 services); waiting for CROO orders");
+
+  process.on("uncaughtException", (error) => {
+    console.error("[marketport] uncaught exception:", error.message);
+  });
+
+  process.on("unhandledRejection", (reason) => {
+    console.error("[marketport] unhandled rejection:", reason instanceof Error ? reason.message : reason);
+  });
 }
 
 function serviceLabel(
@@ -152,7 +168,7 @@ async function handleMainOrder(
 ) {
   const orderId = order.orderId;
   console.log(`[marketport] paid main order ${orderId}; building Launch Desk dossier`);
-  const negotiation = order.negotiationId ? await client.getNegotiation(order.negotiationId) : undefined;
+  const negotiation = order.negotiationId ? await retry(() => client.getNegotiation(order.negotiationId), "getNegotiation") : undefined;
   const request = extractRequest(negotiation?.requirements ?? order);
   const parentOrder = capOrderFromOrder(order, "paid");
 
@@ -164,10 +180,10 @@ async function handleMainOrder(
     a2aProof
   });
 
-  const delivered = await client.deliverOrder(orderId, {
+  const delivered = await retry(() => client.deliverOrder(orderId, {
     deliverableType: DeliverableType.Text,
     deliverableText: JSON.stringify(launchPack)
-  });
+  }), "deliverMainOrder");
 
   console.log(`[marketport] delivered main order ${orderId}; tx=${delivered.txHash}`);
   printLaunchPack(`Delivered order ${orderId}`, launchPack);
@@ -183,10 +199,10 @@ async function handleEvidenceOrder(client: AgentClient, order: Order) {
     const scrapedPage = request.productUrl ? await scrapeProductPage(request.productUrl) : undefined;
     const result = await analyzeEvidence(request, scrapedPage);
 
-    const delivered = await client.deliverOrder(orderId, {
+    const delivered = await retry(() => client.deliverOrder(orderId, {
       deliverableType: DeliverableType.Text,
       deliverableText: JSON.stringify(result)
-    });
+    }), "deliverEvidenceOrder");
 
     console.log(`[marketport] delivered evidence order ${orderId}; tx=${delivered.txHash}`);
   } catch (error) {
@@ -203,10 +219,10 @@ async function handleRulesOrder(client: AgentClient, order: Order) {
 
     const result = await analyzeMarketRules(request);
 
-    const delivered = await client.deliverOrder(orderId, {
+    const delivered = await retry(() => client.deliverOrder(orderId, {
       deliverableType: DeliverableType.Text,
       deliverableText: JSON.stringify(result)
-    });
+    }), "deliverRulesOrder");
 
     console.log(`[marketport] delivered rules order ${orderId}; tx=${delivered.txHash}`);
   } catch (error) {
@@ -223,10 +239,10 @@ async function handleLocalizationOrder(client: AgentClient, order: Order) {
 
     const result = await analyzeLocalization(request);
 
-    const delivered = await client.deliverOrder(orderId, {
+    const delivered = await retry(() => client.deliverOrder(orderId, {
       deliverableType: DeliverableType.Text,
       deliverableText: JSON.stringify(result)
-    });
+    }), "deliverLocalizationOrder");
 
     console.log(`[marketport] delivered localization order ${orderId}; tx=${delivered.txHash}`);
   } catch (error) {
@@ -676,6 +692,24 @@ function redactSecretString(value: string): string {
 
 function childPrice(role: string): string {
   return A2A_CHILD_PRICE[role] ?? "USDC";
+}
+
+async function retry<T>(fn: () => Promise<T>, label: string, maxRetries = 3): Promise<T> {
+  let lastError: unknown;
+  for (let i = 0; i < maxRetries; i++) {
+    try {
+      return await fn();
+    } catch (error) {
+      lastError = error;
+      const msg = error instanceof Error ? error.message : String(error);
+      if (i < maxRetries - 1) {
+        const delay = Math.min(1000 * Math.pow(2, i), 8000);
+        console.warn(`[marketport] ${label} failed (attempt ${i + 1}/${maxRetries}), retrying in ${delay}ms: ${msg}`);
+        await sleep(delay);
+      }
+    }
+  }
+  throw lastError;
 }
 
 function sleep(ms: number): Promise<void> {
